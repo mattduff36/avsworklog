@@ -1,5 +1,28 @@
 [
   {
+    "version": "1226.1.0",
+    "updateKind": "major",
+    "title": "Daily Tasks update",
+    "description": "Updated Daily Tasks, Error reporting, and Timesheets.",
+    "summary": "Updated Daily Tasks, Error reporting, and Timesheets.",
+    "details": [
+      "Updated Daily Tasks, Error reporting, and Timesheets, with changes to app screens.",
+      "Updated error reporting, with changes to shared logic.",
+      "Updated timesheets, with changes to interface components."
+    ],
+    "areas": [
+      "Daily Tasks",
+      "Error reporting",
+      "Timesheets"
+    ],
+    "areaKeys": [
+      "daily-tasks",
+      "error-reporting",
+      "timesheets"
+    ],
+    "pushedAt": "2026-12-03T01:26:11.791Z"
+  },
+  {
     "version": "1226.0.0",
     "updateKind": "minor",
     "title": "Absence & Leave update",

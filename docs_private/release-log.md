@@ -2,6 +2,29 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.1.0
+
+**GIT COMMIT MESSAGE**
+`feat(daily-tasks): update Daily Tasks, Error reporting, and Timesheets`
+
+**PUSHED AT**
+2026-12-03T01:26:11.791Z
+
+**WHAT CHANGED**
+Update Daily Tasks, Error reporting, and Timesheets.
+
+**VERSION HISTORY DETAILS**
+- Updated Daily Tasks, Error reporting, and Timesheets, with changes to app screens.
+- Updated error reporting, with changes to shared logic.
+- Updated timesheets, with changes to interface components.
+
+**COMMITS IN THIS RELEASE**
+- `feat(daily-tasks): update Daily Tasks, Error reporting, and Timesheets`
+
+# Production release log
+
+Private changelog for production builds. Newest entries first.
+
 ## 1226.0.0
 
 **GIT COMMIT MESSAGE**
