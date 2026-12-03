@@ -3,6 +3,7 @@ import { MODULE_DISPLAY_NAMES, type ModuleName } from '@/types/roles';
 export const REPORT_IDS = [
   'timesheet-summary',
   'payroll-export',
+  'weekly-job-pay',
   'plant-usage',
   'job-labour',
   'daily-checks-compliance',
@@ -113,6 +114,13 @@ export function reportAccessDeniedReason(reportId: string, snapshot: ReportAcces
     || !isReportId(reportId)
   ) {
     return UNCONFIRMED;
+  }
+
+  if (reportId === 'weekly-job-pay') {
+    const schedule = plantUsageDecision(snapshot);
+    if (!schedule.allowed) return schedule.reason;
+    const timesheets = sourceDecision(snapshot, 'timesheets');
+    return timesheets.allowed ? null : timesheets.reason;
   }
 
   const decision = reportId === 'plant-usage'

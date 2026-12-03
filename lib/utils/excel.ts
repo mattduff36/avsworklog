@@ -11,6 +11,7 @@ export interface ExcelColumn {
   key: string;
   width?: number;
   hyperlink?: boolean;
+  highlightPopulated?: boolean;
 }
 
 export interface ExcelWorksheetData {
@@ -38,6 +39,12 @@ export async function generateExcelFile(worksheets: ExcelWorksheetData[]): Promi
       sheet.addRows(worksheet.data);
       const origin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') || '';
       worksheet.columns.forEach((column, columnIndex) => {
+        if (column.highlightPopulated) {
+          for (let i = 2; i <= sheet.rowCount; i++) {
+            const cell = sheet.getRow(i).getCell(columnIndex + 1);
+            if (cell.value != null) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE6A6' } };
+          }
+        }
         if (!column.hyperlink) return;
         sheet.eachRow((excelRow, rowNumber) => {
           if (rowNumber === 1) return;

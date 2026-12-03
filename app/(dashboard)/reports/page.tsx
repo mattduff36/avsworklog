@@ -80,6 +80,19 @@ const CATALOGUE: CatalogueReport[] = [
     constraint: 'Approved worked hours only.',
   },
   {
+    id: 'weekly-job-pay',
+    module: 'timesheets',
+    title: 'Weekly Job Pay and Discrepancies',
+    description: 'Pay by employee and timesheet job, daily subsistence, and differences from published Daily Allocation and payroll settings.',
+    formatLabel: 'Excel',
+    kind: 'excel',
+    endpoint: '/api/reports/timesheets/weekly-job-pay',
+    filenamePrefix: 'Weekly_Job_Pay',
+    extension: 'xlsx',
+    usesStartDateOnly: true,
+    constraint: 'Choose any date in the Monday to Sunday week.',
+  },
+  {
     id: 'plant-usage',
     module: 'daily-allocation',
     title: 'Plant Usage',
@@ -686,12 +699,12 @@ function ReportSetup({
         </div>
         <div>
           <div className={s.controlHeading}>
-            <h3>{report.usesStartDateOnly ? 'Snapshot date' : 'Reporting period'}</h3>
+            <h3>{report.id === 'weekly-job-pay' ? 'Reporting week' : report.usesStartDateOnly ? 'Snapshot date' : 'Reporting period'}</h3>
             <span>{report.formatLabel}</span>
           </div>
           <div className={`${s.dateFields} ${report.usesStartDateOnly ? s.snapshotDates : ''}`}>
             <div>
-              <Label htmlFor="report-date-from">{report.usesStartDateOnly ? 'As at' : 'From'}</Label>
+              <Label htmlFor="report-date-from">{report.id === 'weekly-job-pay' ? 'Date in week' : report.usesStartDateOnly ? 'As at' : 'From'}</Label>
               <Input id="report-date-from" className={s.dateInput} type="date" value={dateFrom} disabled={locked} onChange={(event) => onDateFrom(event.target.value)} />
             </div>
             {!report.usesStartDateOnly && (

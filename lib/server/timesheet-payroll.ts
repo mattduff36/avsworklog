@@ -113,7 +113,7 @@ export interface PreviewTimesheetPayrollResult {
   breakdown: PayrollWeekBreakdown | null;
 }
 
-function createPayrollPgClient(): PayrollPgClient {
+export function createPayrollPgClient(): PayrollPgClient {
   const connectionString = process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL;
   if (!connectionString) throw new Error('Missing database connection string for payroll approval');
   const url = new URL(connectionString);
@@ -137,9 +137,9 @@ function toNumber(value: string | number | null): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-async function resolveRule(
+export async function resolveRule(
   client: PayrollPgClient,
-  timesheet: TimesheetPayrollLockRow
+  timesheet: Pick<TimesheetPayrollLockRow, 'user_id' | 'team_id' | 'week_ending'>
 ): Promise<{ row: RuleResolutionRow; rule: PayrollRuleConfiguration }> {
   const resolution = await client.query<RuleResolutionRow>(
     `
@@ -242,7 +242,7 @@ async function resolveRule(
   return { row, rule };
 }
 
-async function loadCanonicalLeaveByDay(
+export async function loadCanonicalLeaveByDay(
   client: PayrollPgClient,
   userId: string,
   weekEnding: string

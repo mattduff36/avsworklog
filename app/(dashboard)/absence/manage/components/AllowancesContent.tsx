@@ -40,6 +40,7 @@ import { useUpdateEmployeeAllowance } from '@/lib/hooks/useAbsence';
 import { fetchCarryoverMapForFinancialYear, getEffectiveAllowance } from '@/lib/utils/absence-carryover';
 import { getCurrentFinancialYear } from '@/lib/utils/date';
 import { createClient } from '@/lib/supabase/client';
+import type { ReportBooking } from './absence-workbook';
 import { toast } from 'sonner';
 
 interface ProfileRow {
@@ -258,6 +259,8 @@ export function AllowancesContent({
   const searchParams = useSearchParams();
   const currentFinancialYear = getCurrentFinancialYear();
 
+  const [reportBookings, setReportBookings] = useState<ReportBooking[]>([]);
+  const [exporting, setExporting] = useState(false);
   const [rows, setRows] = useState<ProfileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -455,14 +458,21 @@ export function AllowancesContent({
         setShutdownReasonId(annualReason.id || activeReasons[0]?.id || '');
       }
 
-      const { data: absences, error: absencesError } = await supabase
+      const loadPage = (offset: number) => supabase
         .from('absences')
-        .select('profile_id, reason_id, status, duration_days, date')
-        .gte('date', fyStart)
-        .lte('date', fyEnd);
-
-      if (!isLatest()) return;
-      if (absencesError) throw absencesError;
+        .select('profile_id, reason_id, status, duration_days, date, end_date, is_half_day, half_day_session')
+        .lte('date', fyEnd)
+        .or(`date.gte.${fyStart},end_date.gte.${fyStart}`)
+        .order('id')
+        .range(offset, offset + 499);
+      const absences = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await loadPage(offset);
+        if (!isLatest()) return;
+        if (error) throw error;
+        absences.push(...(data || []));
+        if (!data || data.length < 500) break;
+      }
 
       const todayStr = formatLocalDate(new Date());
 
@@ -476,7 +486,8 @@ export function AllowancesContent({
         }
       >();
 
-      for (const absence of absences || []) {
+      for (const absence of absences) {
+        if (absence.date < fyStart) continue;
         if (!summaryByProfile.has(absence.profile_id)) {
           summaryByProfile.set(absence.profile_id, {
             annualTaken: 0,
@@ -578,9 +589,20 @@ export function AllowancesContent({
         .sort((a, b) => a.label.localeCompare(b.label));
       setBulkRoleOptions(roleOptions);
 
+      const reasonNames = new Map(typedReasons.map(reason => [reason.id, reason.name]));
+      setReportBookings(absences
+        .filter(row => row.status === 'approved' || row.status === 'processed')
+        .map(row => ({
+          profileId: row.profile_id, date: row.date, endDate: row.end_date,
+          isHalfDay: Boolean(row.is_half_day), halfDaySession: row.half_day_session,
+          days: row.duration_days ?? 0, annual: row.reason_id === annualReason.id,
+          reason: reasonNames.get(row.reason_id) || 'Other absence',
+        })));
       setRows(computedRows);
     } catch (error) {
       if (!isLatest()) return;
+      setRows([]);
+      setReportBookings([]);
       console.error('Error fetching allowance rows:', error);
       toast.error('Failed to load employee allowances');
     } finally {
@@ -1030,6 +1052,18 @@ export function AllowancesContent({
     }
   }
 
+  async function exportReport(calendar: boolean) {
+    setExporting(true);
+    try {
+      const { downloadAbsenceWorkbook } = await import('./absence-workbook');
+      await downloadAbsenceWorkbook(filteredRows, reportBookings, selectedFinancialYear.start.getFullYear(), calendar);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not export absence report');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   if (loading) {
     return <PageLoader message="Loading allowances..." />;
   }
@@ -1054,6 +1088,10 @@ export function AllowancesContent({
                 Read-only access: you can view allowances but cannot edit them.
               </p>
             ) : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={exporting || !filteredRows.length} onClick={() => void exportReport(false)}>Export allowances</Button>
+            <Button variant="outline" disabled={exporting || !filteredRows.length} onClick={() => void exportReport(true)}>Export monthly totals and calendars</Button>
           </div>
         </CardHeader>
       </Card>
