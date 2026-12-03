@@ -1,5 +1,28 @@
 [
   {
+    "version": "1226.0.0",
+    "updateKind": "minor",
+    "title": "Absence & Leave update",
+    "description": "Updated Absence & Leave, Reports, and Timesheets.",
+    "summary": "Updated Absence & Leave, Reports, and Timesheets.",
+    "details": [
+      "Updated Absence & Leave, Reports, and Timesheets, with changes to app screens and automated tests.",
+      "Updated reports, with changes to background routes, app screens, and shared logic.",
+      "Updated timesheets, with changes to background routes and shared logic."
+    ],
+    "areas": [
+      "Absence & Leave",
+      "Reports",
+      "Timesheets"
+    ],
+    "areaKeys": [
+      "absence",
+      "reports",
+      "timesheets"
+    ],
+    "pushedAt": "2026-12-03T00:05:51.834Z"
+  },
+  {
     "version": "1126.25.8",
     "updateKind": "minor",
     "title": "Quotes improvements",

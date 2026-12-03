@@ -2,6 +2,29 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.0.0
+
+**GIT COMMIT MESSAGE**
+`feat(absence): update Absence & Leave, Reports, and Timesheets`
+
+**PUSHED AT**
+2026-12-03T00:05:51.834Z
+
+**WHAT CHANGED**
+Update Absence & Leave, Reports, and Timesheets.
+
+**VERSION HISTORY DETAILS**
+- Updated Absence & Leave, Reports, and Timesheets, with changes to app screens and automated tests.
+- Updated reports, with changes to background routes, app screens, and shared logic.
+- Updated timesheets, with changes to background routes and shared logic.
+
+**COMMITS IN THIS RELEASE**
+- `feat(absence): update Absence & Leave, Reports, and Timesheets`
+
+# Production release log
+
+Private changelog for production builds. Newest entries first.
+
 ## 1126.25.8
 
 **GIT COMMIT MESSAGE**
