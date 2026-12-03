@@ -2290,7 +2290,7 @@ function NewPlantInspectionContent() {
           if (!open) setPendingNavigation(null);
         }}
       >
-        <AlertDialogContent className="border-border text-white">
+        <AlertDialogContent data-check-dialog="discard" className="border-border text-white">
           <AlertDialogHeader>
             <AlertDialogTitle>Discard draft inspection?</AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground">
@@ -2322,7 +2322,7 @@ function NewPlantInspectionContent() {
           if (!open) setSubmittedConflictInspectionId(null);
         }}
       >
-        <AlertDialogContent className="border-border text-white">
+        <AlertDialogContent data-check-dialog="existing-check" className="border-border text-white">
           <AlertDialogHeader>
             <AlertDialogTitle>Daily check already submitted</AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground">
@@ -2349,7 +2349,7 @@ function NewPlantInspectionContent() {
           setShowConfirmSubmitDialog(open);
         }}
       >
-        <DialogContent className={dialogContentViewportClassName({ size: 'md', className: 'border-border text-white' })}>
+        <DialogContent data-check-dialog="confirm-submission" className={dialogContentViewportClassName({ size: 'md', className: 'border-border text-white' })}>
           <DialogHeader>
             <DialogTitle className="text-white text-xl">Confirm Submission</DialogTitle>
             <DialogDescription className="text-muted-foreground">
@@ -2408,7 +2408,7 @@ function NewPlantInspectionContent() {
         }
         setShowRepeatDefectDialog(open);
       }}>
-        <DialogContent className={dialogContentViewportClassName({ size: 'lg', className: 'border-border text-white' })}>
+        <DialogContent data-check-dialog="repeat-defect" className={dialogContentViewportClassName({ size: 'lg', className: 'border-border text-white' })}>
           <DialogHeader>
             <DialogTitle className="text-white text-xl flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-500" />
@@ -2468,7 +2468,7 @@ function NewPlantInspectionContent() {
       </Dialog>
 
       <Dialog open={showDigitGrowthWarningDialog} onOpenChange={setShowDigitGrowthWarningDialog}>
-        <DialogContent className={dialogContentViewportClassName({ size: 'md', className: 'border-border text-white' })}>
+        <DialogContent data-check-dialog="confirm-hours" className={dialogContentViewportClassName({ size: 'md', className: 'border-border text-white' })}>
           <DialogHeader>
             <DialogTitle className="text-white text-xl">Confirm Hours Entry</DialogTitle>
             <DialogDescription className="text-muted-foreground">
@@ -2506,7 +2506,7 @@ function NewPlantInspectionContent() {
       
       {/* Signature Dialog */}
       <Dialog open={showSignatureDialog} onOpenChange={setShowSignatureDialog}>
-        <DialogContent className={dialogContentViewportClassName({ size: 'lg', className: 'border-border text-white' })}>
+        <DialogContent data-check-dialog="signature" className={dialogContentViewportClassName({ size: 'lg', className: 'border-border text-white' })}>
           <DialogHeader>
             <DialogTitle className="text-white text-xl">Sign Daily Check</DialogTitle>
             <DialogDescription className="text-muted-foreground">

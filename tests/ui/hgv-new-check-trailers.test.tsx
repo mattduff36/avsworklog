@@ -9,6 +9,7 @@ const router = {push: vi.fn(), replace: vi.fn()};
 let query: URLSearchParams;
 let matchingDraft = false;
 let failDraftItems = false;
+let pendingLookup: Promise<{data:null}> | undefined;
 let outstanding: (url: string) => Promise<Response>;
 const photos = {photoMap:{}, photos:[], refresh:vi.fn(), loading:false, error:null};
 const assets = [
@@ -33,6 +34,7 @@ vi.mock('@/lib/supabase/client', () => ({createClient: () => ({from: (table: str
     select: () => builder, eq: (key: string, value: string) => { filters.set(key,value); return builder; },
     order: () => builder, limit: () => builder,
     maybeSingle: async () => {
+      if (filters.get('id') === 'pending' && pendingLookup) return pendingLookup;
       if (filters.get('id') === 'saved') return {data:{
         id:'saved',user_id:'driver',hgv_id:'tractor',inspection_date:'2026-11-01',current_mileage:100,record_kind:'full_check',trailer_kind:'fleet',trailer_hgv_id:'trailer'
       }};
@@ -47,6 +49,7 @@ vi.mock('@/lib/supabase/client', () => ({createClient: () => ({from: (table: str
 beforeEach(() => {
   matchingDraft = false;
   failDraftItems = false;
+  pendingLookup = undefined;
   outstanding = async () => Response.json({lockedItems:[],trailerWarnings:[]});
   Element.prototype.scrollIntoView = vi.fn();
   vi.mocked(requestHgvInspectionSave).mockResolvedValue({id:'saved',items:[],status:'draft',revision:0});
@@ -70,6 +73,56 @@ async function start(id: string, waitForChecklist = true) {
 }
 
 describe('trailer handling from the driver Daily Check form', () => {
+  it('returns to the checks list when a draft link no longer matches a visible draft', async () => {
+    query = new URLSearchParams({id:'unavailable'});
+    render(<NewHgvInspectionPage />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/hgv-inspections'));
+    expect(screen.queryByRole('button', {name:'Retry opening draft'})).toBeNull();
+    fireEvent(window, new Event('pagehide'));
+    expect(requestHgvInspectionSave).not.toHaveBeenCalled();
+  });
+
+  it('does not redirect from the next page when a missing draft lookup finishes late', async () => {
+    let finish!: (value: {data:null}) => void;
+    pendingLookup = new Promise(resolve => { finish = resolve; });
+    const lookupStarted = vi.spyOn(pendingLookup, 'then');
+    query = new URLSearchParams({id:'pending'});
+    const view = render(<NewHgvInspectionPage />);
+    await waitFor(() => expect(lookupStarted).toHaveBeenCalled());
+    view.unmount();
+    finish({data:null});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it.each([409, 401, 500])('handles a discard response with status %i', async status => {
+    query = new URLSearchParams({id:'saved'});
+    render(<NewHgvInspectionPage />);
+    await screen.findAllByText('Trailer · C517773 (Nooteboom)');
+    const link = document.createElement('a');
+    link.href = '/dashboard';
+    document.body.appendChild(link);
+    try {
+      fireEvent.click(link);
+      const confirm = await screen.findByRole('button', {name:'Discard and leave'});
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+        error: status === 409 ? 'Only draft inspections can be discarded' : 'Request failed',
+      }, {status}));
+      fireEvent.click(confirm);
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/hgv-inspections/saved/discard', {method:'DELETE'}));
+      if (status === 409) {
+        await waitFor(() => expect(router.push).toHaveBeenCalledWith('/dashboard'));
+        fireEvent(window, new Event('pagehide'));
+        expect(requestHgvInspectionSave).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(confirm.hasAttribute('disabled')).toBe(false));
+        expect(router.push).not.toHaveBeenCalled();
+      }
+    } finally {
+      link.remove();
+    }
+  });
+
   it('silently records the four N/A answers for a rigid HGV', async () => {
     await start('rigid');
     expect(screen.queryByText('Select trailer')).toBeNull();

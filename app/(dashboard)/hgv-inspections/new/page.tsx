@@ -173,6 +173,11 @@ function NewHgvInspectionContent() {
   const [showSignatureDialog, setShowSignatureDialog] = useState(false);
   const saveInspectionInFlightRef = useRef(false);
   const allowNavigationRef = useRef(false);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const [existingInspectionId, setExistingInspectionId] = useState<string | null>(draftId);
   const existingInspectionIdRef = useRef<string | null>(draftId);
@@ -406,11 +411,16 @@ function NewHgvInspectionContent() {
     selectedEmployeeId,
   ]);
 
-  const discardDraftById = useCallback(async (inspectionId: string, showToast = true): Promise<boolean> => {
+  const discardDraftById = useCallback(async (inspectionId: string, showToast = true): Promise<'discarded' | 'no-longer-draft' | 'failed'> => {
     try {
       const response = await fetch(`/api/hgv-inspections/${inspectionId}/discard`, { method: 'DELETE' });
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { error?: string } | null;
+        if (response.status === 409 && body?.error === 'Only draft inspections can be discarded') {
+          isDraftHydratedRef.current = false;
+          toast.info('This check is no longer a draft. Nothing was discarded.');
+          return 'no-longer-draft';
+        }
         throw new Error(body?.error || 'Failed to discard draft');
       }
 
@@ -428,13 +438,13 @@ function NewHgvInspectionContent() {
       if (showToast) {
         toast.success('Draft discarded');
       }
-      return true;
+      return 'discarded';
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to discard draft';
       const errorContextId = 'hgv-inspections-new-discard-draft-error';
       console.error('Failed to discard HGV draft:', err, { errorContextId });
       toast.error(message, { id: errorContextId });
-      return false;
+      return 'failed';
     }
   }, [existingInspectionId]);
 
@@ -566,7 +576,16 @@ function NewHgvInspectionContent() {
         .eq('status', 'draft')
         .maybeSingle();
 
-      if (draftError || !draft) throw draftError || new Error('This draft is no longer available. Refresh the HGV checks list.');
+      if (!mountedRef.current || allowNavigationRef.current) return;
+      if (draftError) throw draftError;
+      if (!draft) {
+        allowNavigationRef.current = true;
+        setRetryDraftId(null);
+        setExistingInspectionId(null);
+        toast.info('This draft is no longer available. Returning to HGV checks.');
+        router.replace('/hgv-inspections');
+        return;
+      }
 
       if (!canManageCrossUserInspections && draft.user_id !== user?.id) {
         throw new Error('You do not have permission to edit this inspection');
@@ -1199,9 +1218,9 @@ function NewHgvInspectionContent() {
     }
 
     setDiscardingDraft(true);
-    const discarded = await discardDraftById(existingInspectionId, false);
+    const result = await discardDraftById(existingInspectionId, false);
     setDiscardingDraft(false);
-    if (!discarded) {
+    if (result === 'failed') {
       return;
     }
 

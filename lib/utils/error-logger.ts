@@ -9,6 +9,24 @@ import { isClientSessionPausedMessage } from '@/lib/app-auth/session-error';
 import { getErrorStatus, isAuthErrorStatus } from '@/lib/utils/http-error';
 import { getUsageAnalyticsContext, trackUsageEvent } from '@/lib/analytics/client';
 
+const inspectionDialogNames = new Set([
+  'job-code', 'discard', 'existing-check', 'confirm-submission', 'repeat-defect',
+  'confirm-hours', 'signature', 'photo-upload', 'photo-preview',
+]);
+
+export function getPlantDialogTitleDiagnostic(message: string, pathname: string, doc: Document) {
+  if (pathname !== '/plant-inspections/new' || !message.includes('requires a `DialogTitle`')) return undefined;
+  return Array.from(doc.querySelectorAll('[role="dialog"], [role="alertdialog"]')).slice(-6).map(dialog => {
+    const name = dialog.getAttribute('data-check-dialog') || '';
+    const title = doc.getElementById(dialog.getAttribute('aria-labelledby') || '');
+    return {
+      dialog: inspectionDialogNames.has(name) ? name : 'unknown',
+      titlePresent: Boolean(title),
+      titleInsideDialog: Boolean(title && dialog.contains(title)),
+    };
+  });
+}
+
 export interface ErrorHandlingMetadata {
   wasHandled: boolean;
   didShowMessage: boolean | null;
@@ -625,6 +643,7 @@ class ErrorLogger {
         
         // Only log if it looks like an actual error (not React warnings)
         if (!errorMessage.includes('Warning:') && !errorMessage.includes('%c')) {
+          const dialogTitles = getPlantDialogTitleDiagnostic(errorMessage, window.location.pathname, document);
           // Delay one tick so a toast.error call in the same catch block can be correlated.
           window.setTimeout(() => {
             // Capture navigation context to help diagnose stale-bundle issues
@@ -644,6 +663,7 @@ class ErrorLogger {
               componentName: 'Console Error',
               additionalData: { 
                 args,
+                ...(dialogTitles ? { dialogTitles } : {}),
                 description: 'Error logged via console.error() in application code',
                 pageUrl: typeof window !== 'undefined' ? window.location.href : 'N/A',
                 callStack: new Error().stack,

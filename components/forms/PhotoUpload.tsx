@@ -201,7 +201,7 @@ export default function PhotoUpload({
 
   return (
     <Dialog open={true} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[680px] border-border">
+      <DialogContent data-check-dialog="photo-upload" className="sm:max-w-[680px] border-border">
         <DialogHeader>
           <DialogTitle>
             Photos for Item #{itemNumber}
@@ -391,7 +391,7 @@ export default function PhotoUpload({
 
       {selectedExistingPhoto && (
         <Dialog open onOpenChange={(open) => !open && setSelectedExistingPhoto(null)}>
-          <DialogContent className="max-w-4xl border-border">
+          <DialogContent data-check-dialog="photo-preview" className="max-w-4xl border-border">
             <DialogHeader>
               <DialogTitle>
                 Photo for Item #{itemNumber}
