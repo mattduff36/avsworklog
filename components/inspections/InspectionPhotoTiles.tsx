@@ -105,27 +105,23 @@ export function InspectionPhotoTiles({
       </div>
 
       <Dialog open={Boolean(selectedPhoto)} onOpenChange={(open) => !open && setSelectedPhoto(null)}>
-        <DialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-4xl overflow-y-auto border-border">
+        <DialogContent data-check-dialog="photo-preview" className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-4xl overflow-y-auto border-border">
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{selectedPhoto?.caption || description}</DialogDescription>
+          </DialogHeader>
           {selectedPhoto && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{title}</DialogTitle>
-                <DialogDescription>
-                  {selectedPhoto.caption || description}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="overflow-hidden rounded-lg border border-border bg-slate-950">
-                <Image
-                  src={selectedPhoto.photo_url}
-                  alt={selectedPhoto.caption || 'Inspection photo'}
-                  width={1600}
-                  height={1200}
-                  unoptimized
-                  loader={({ src }) => src}
-                  className="max-h-[75vh] w-full object-contain"
-                />
-              </div>
-            </>
+            <div className="overflow-hidden rounded-lg border border-border bg-slate-950">
+              <Image
+                src={selectedPhoto.photo_url}
+                alt={selectedPhoto.caption || 'Inspection photo'}
+                width={1600}
+                height={1200}
+                unoptimized
+                loader={({ src }) => src}
+                className="max-h-[75vh] w-full object-contain"
+              />
+            </div>
           )}
         </DialogContent>
       </Dialog>

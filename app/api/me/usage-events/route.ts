@@ -106,6 +106,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Distinguish blank exceptions from structured upstream rejections without
+    // logging auth payloads, tokens or arbitrary provider text.
+    const failureKind = error instanceof Error
+      ? (error.message.trim() ? 'exception' : 'blank-exception')
+      : error !== null && typeof error === 'object' ? 'object-rejection' : 'primitive-rejection';
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : null;
     const loggedError = usageAnalyticsErrorForLog(error);
     await logServerError({
       error: loggedError,
@@ -115,6 +121,9 @@ export async function POST(request: NextRequest) {
         endpoint: '/api/me/usage-events',
         method: 'POST',
         stage,
+        failureKind,
+        ...(typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599
+          ? { upstreamStatus: status } : {}),
       },
     });
 

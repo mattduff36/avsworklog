@@ -46,7 +46,7 @@ import { InspectionPhotoTiles } from '@/components/inspections/InspectionPhotoTi
 import { useInspectionPhotos } from '@/lib/hooks/useInspectionPhotos';
 import { getInspectionPhotoKey } from '@/lib/inspection-photos';
 import { getReadingDigitGrowthWarning } from '@/lib/utils/readingDigitGrowthWarning';
-import { getErrorStatus, isAuthErrorStatus, isNetworkFetchError } from '@/lib/utils/http-error';
+import { createStatusError, getErrorStatus, isAuthErrorStatus, isNetworkFetchError, retryNetworkRead } from '@/lib/utils/http-error';
 import { getInspectionErrorMessage, isMissingDraftError } from '@/lib/utils/inspection-error-handling';
 import { completeInspectionReminder } from '@/lib/client/complete-inspection-reminder';
 import {
@@ -252,7 +252,7 @@ function NewHgvInspectionContent() {
       return null;
     }
 
-    const { data, error } = await supabase
+    const checkExisting = () => supabase
       .from('hgv_inspections')
       .select('id, status')
       .eq('hgv_id', hgvId)
@@ -264,8 +264,13 @@ function NewHgvInspectionContent() {
       .limit(1)
       .maybeSingle();
 
+    // PostgREST returns transport failures as a result with status zero.
+    const first = await checkExisting();
+    const { data, error, status: responseStatus } = first.status === 0 && first.error && isNetworkFetchError(first.error)
+      ? await checkExisting()
+      : first;
     if (error) {
-      const status = getErrorStatus(error);
+      const status = getErrorStatus(error) ?? responseStatus;
       if (!isAuthErrorStatus(status) && !isNetworkFetchError(error)) {
         console.error('Failed to check for existing inspection:', error, {
           errorContextId: 'hgv-inspections-new-check-existing-error',
@@ -275,7 +280,7 @@ function NewHgvInspectionContent() {
           errorContextId: 'hgv-inspections-new-check-existing-error',
         });
       }
-      throw new Error('Could not check for an existing Daily Check. Please retry.');
+      throw createStatusError('Could not check for an existing Daily Check. Please retry.', status, error);
     }
 
     if (!data) {
@@ -531,7 +536,8 @@ function NewHgvInspectionContent() {
         return saved.id;
       } catch (err) {
         const errorContextId = 'hgv-inspections-new-silent-draft-save-error';
-        if (isNetworkFetchError(err)) {
+        const cause = err instanceof Error ? err.cause : undefined;
+        if (isNetworkFetchError(err) || (getErrorStatus(err) === 0 && isNetworkFetchError(cause))) {
           console.warn('Silent HGV draft save skipped due transient network error', { errorContextId });
         } else if (!isAuthErrorStatus(getErrorStatus(err))) {
           console.error('Silent draft save failed:', err, { errorContextId });
@@ -677,15 +683,24 @@ function NewHgvInspectionContent() {
       return;
     }
 
+    let cancelled = false;
     const loadData = async () => {
+      let failedOperation: 'assets' | 'employee-directory' | undefined;
+      const recordSetupFailure = (operation: NonNullable<typeof failedOperation>, error: unknown): never => {
+        failedOperation ??= operation;
+        throw error;
+      };
+
       try {
         const [hgvData, employeeData] = await Promise.all([
-          fetchHgvCheckAssets(),
+          retryNetworkRead(fetchHgvCheckAssets).catch(error => recordSetupFailure('assets', error)),
           canManageCrossUserInspections
-            ? fetchUserDirectory({ module: 'hgv-inspections' })
+            ? retryNetworkRead(() => fetchUserDirectory({ module: 'hgv-inspections' }))
+                .catch(error => recordSetupFailure('employee-directory', error))
             : Promise.resolve([] as DirectoryUser[]),
         ]);
 
+        if (cancelled) return;
         setHgvs(hgvData);
         setEmployees(
           employeeData.map((employee) => ({
@@ -697,14 +712,17 @@ function NewHgvInspectionContent() {
         );
         setSelectedEmployeeId(current => current || user.id);
       } catch (error) {
-        if (!isAuthErrorStatus(getErrorStatus(error))) {
-          console.error('Error loading HGV inspection setup data:', error);
+        if (!cancelled && !isAuthErrorStatus(getErrorStatus(error))) {
+          console.error('Error loading HGV inspection setup data:', error, {
+            operation: failedOperation ?? 'setup',
+          });
           setError(error instanceof Error ? error.message : 'Could not load HGV inspection details.');
         }
       }
     };
 
     void loadData();
+    return () => { cancelled = true; };
   }, [authLoading, canManageCrossUserInspections, permissionLoading, supabase, user]);
 
   useEffect(() => {

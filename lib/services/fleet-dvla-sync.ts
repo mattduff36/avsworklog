@@ -1,3 +1,4 @@
+import { classifyCheckAsset } from '@/lib/inspections/hgv-trailer-form';
 import { formatRegistrationForApi } from '@/lib/utils/registration';
 import type { DVLAApiService } from '@/lib/services/dvla-api';
 import type { MotHistoryService } from '@/lib/services/mot-history-api';
@@ -168,10 +169,23 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
     const regNumberNoSpaces = formatRegistrationForApi(target.registrationNumber);
     const syncTime = new Date().toISOString();
 
+    let trailer = false;
     try {
-      const dvlaData = await dvlaService.getVehicleData(regNumberNoSpaces);
+      // A C-number alone is not a classification. Confirm both the asset and
+      // its current identifier before using MOT history without vehicle enquiry.
+      if (target.assetType === 'hgv' && /^C\d{6}$/.test(regNumberNoSpaces)) {
+        const { data: asset, error } = await supabase.from('hgvs')
+          .select('reg_number, hgv_categories(name)').eq('id', target.assetId).single();
+        if (error) throw error;
+        if (!asset?.reg_number || formatRegistrationForApi(asset.reg_number) !== regNumberNoSpaces) {
+          throw new Error('HGV registration changed during sync. Refresh and retry.');
+        }
+        const category = Array.isArray(asset.hgv_categories) ? asset.hgv_categories[0] : asset.hgv_categories;
+        trailer = classifyCheckAsset(category?.name) === 'trailer';
+      }
+      const dvlaData = trailer ? null : await dvlaService.getVehicleData(regNumberNoSpaces);
       const dvlaResponseTime = Date.now() - startTime;
-      console.log(`${logPrefix}[SYNC] Fetched DVLA for ${target.registrationNumber}`);
+      if (dvlaData) console.log(`${logPrefix}[SYNC] Fetched DVLA for ${target.registrationNumber}`);
 
       type MotExpiryData =
         | Awaited<ReturnType<MotHistoryService['getMotExpiryData']>>
@@ -179,31 +193,42 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
       let motExpiryData: MotExpiryData | null = null;
       let motApiError: string | null = null;
       let motDataSource: 'MOT' | 'HGV_ANNUAL_TEST' | null = null;
-      const selectedMotService = target.assetType === 'hgv' && hgvAnnualTestService
-        ? hgvAnnualTestService
-        : motService;
+      const useAnnualTest = !trailer && target.assetType === 'hgv' && hgvAnnualTestService;
+      const selectedMotService = useAnnualTest || motService;
+      if (trailer && !selectedMotService) throw new Error('Trailer MOT history service is unavailable.');
 
       if (selectedMotService) {
-        motDataSource = target.assetType === 'hgv' && hgvAnnualTestService ? 'HGV_ANNUAL_TEST' : 'MOT';
+        motDataSource = useAnnualTest ? 'HGV_ANNUAL_TEST' : 'MOT';
         try {
           motExpiryData = await selectedMotService.getMotExpiryData(regNumberNoSpaces);
+          if (trailer && (!motExpiryData.registration ||
+              formatRegistrationForApi(motExpiryData.registration) !== regNumberNoSpaces ||
+              !Array.isArray(motExpiryData.rawData?.motTests) || !motExpiryData.rawData.motTests.length ||
+              !motExpiryData.motExpiryDate ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(motExpiryData.motExpiryDate) ||
+              !Number.isFinite(Date.parse(motExpiryData.motExpiryDate)) ||
+              new Date(motExpiryData.motExpiryDate).toISOString().slice(0, 10) !== motExpiryData.motExpiryDate)) {
+            throw new Error('Trailer MOT history has no matching tested expiry date.');
+          }
           console.log(
             `${logPrefix}[SYNC] ${motDataSource} API for ${target.registrationNumber} (${target.assetType}): ` +
             `status=${motExpiryData.motStatus}, expiry=${motExpiryData.motExpiryDate ?? 'none'}, ` +
             `tests=${(motExpiryData.rawData?.motTests || []).length}`
           );
         } catch (motError: unknown) {
+          if (trailer) throw motError;
           motApiError = getErrorMessage(motError);
           console.error(`${logPrefix}[SYNC] ${motDataSource} fetch failed for ${target.registrationNumber} (${target.assetType}):`, motApiError);
         }
       }
 
-      const { data } = await supabase
+      const { data, error: maintenanceError } = await supabase
         .from('vehicle_maintenance')
         .select('tax_due_date, mot_due_date')
         .eq(fkField, target.assetId)
         .single();
 
+      if (trailer && maintenanceError) throw maintenanceError;
       type MaintenanceTaxMot = { tax_due_date?: string | null; mot_due_date?: string | null };
       const existingRecord = data as MaintenanceTaxMot | null;
       const oldTaxDate = existingRecord?.tax_due_date ?? null;
@@ -213,28 +238,30 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
         dvla_sync_status: 'success',
         last_dvla_sync: syncTime,
         dvla_sync_error: null,
-        dvla_raw_data: dvlaData.rawData || null,
-        ves_make: dvlaData.make || null,
-        ves_colour: dvlaData.colour || null,
-        ves_fuel_type: dvlaData.fuelType || null,
-        ves_year_of_manufacture: dvlaData.yearOfManufacture || null,
-        ves_engine_capacity: dvlaData.engineSize || null,
-        ves_tax_status: dvlaData.taxStatus || null,
-        ves_mot_status: dvlaData.motStatus || null,
-        ves_co2_emissions: dvlaData.co2Emissions || null,
-        ves_euro_status: dvlaData.euroStatus || null,
-        ves_real_driving_emissions: dvlaData.realDrivingEmissions || null,
-        ves_type_approval: dvlaData.typeApproval || null,
-        ves_wheelplan: dvlaData.wheelplan || null,
-        ves_revenue_weight: dvlaData.revenueWeight || null,
-        ves_marked_for_export: dvlaData.markedForExport || false,
-        ves_month_of_first_registration: dvlaData.monthOfFirstRegistration || null,
-        ves_date_of_last_v5c_issued: dvlaData.dateOfLastV5CIssued || null,
+        ...(dvlaData ? {
+          dvla_raw_data: dvlaData.rawData || null,
+          ves_make: dvlaData.make || null,
+          ves_colour: dvlaData.colour || null,
+          ves_fuel_type: dvlaData.fuelType || null,
+          ves_year_of_manufacture: dvlaData.yearOfManufacture || null,
+          ves_engine_capacity: dvlaData.engineSize || null,
+          ves_tax_status: dvlaData.taxStatus || null,
+          ves_mot_status: dvlaData.motStatus || null,
+          ves_co2_emissions: dvlaData.co2Emissions || null,
+          ves_euro_status: dvlaData.euroStatus || null,
+          ves_real_driving_emissions: dvlaData.realDrivingEmissions || null,
+          ves_type_approval: dvlaData.typeApproval || null,
+          ves_wheelplan: dvlaData.wheelplan || null,
+          ves_revenue_weight: dvlaData.revenueWeight || null,
+          ves_marked_for_export: dvlaData.markedForExport || false,
+          ves_month_of_first_registration: dvlaData.monthOfFirstRegistration || null,
+          ves_date_of_last_v5c_issued: dvlaData.dateOfLastV5CIssued || null,
+        } : {}),
       };
 
       const fieldsUpdated: string[] = [];
 
-      if (dvlaData.taxDueDate) {
+      if (dvlaData?.taxDueDate) {
         updates.tax_due_date = dvlaData.taxDueDate;
         if (oldTaxDate !== dvlaData.taxDueDate) fieldsUpdated.push('tax_due_date');
       }
@@ -247,7 +274,7 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
 
           // Fallback: estimate test due date from first registration.
           // HGVs need annual tests from year 1; cars/vans get first MOT after 3 years.
-          if (target.assetType !== 'hgv' && motApiError.includes('No MOT history found') && dvlaData.monthOfFirstRegistration) {
+          if (target.assetType !== 'hgv' && motApiError.includes('No MOT history found') && dvlaData?.monthOfFirstRegistration) {
             try {
               const [year, month] = dvlaData.monthOfFirstRegistration.split('.');
               if (year && month) {
@@ -345,7 +372,7 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
       const hasMotDueDateUpdate = Object.prototype.hasOwnProperty.call(updates, 'mot_due_date');
       const persistedMotDate = hasMotDueDateUpdate ? (updates.mot_due_date as string | null) : oldMotDate;
       const apiProvider = [
-        process.env.DVLA_API_PROVIDER,
+        trailer ? null : process.env.DVLA_API_PROVIDER,
         motDataSource,
       ].filter(Boolean).join('+');
       const dslTable = supabase.from('dvla_sync_log') as unknown as {
@@ -357,26 +384,26 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
         sync_status: 'success',
         fields_updated: fieldsUpdated,
         tax_due_date_old: oldTaxDate,
-        tax_due_date_new: dvlaData.taxDueDate,
+        tax_due_date_new: trailer ? oldTaxDate : dvlaData?.taxDueDate,
         mot_due_date_old: oldMotDate,
         mot_due_date_new: persistedMotDate,
         api_provider: apiProvider || undefined,
-        api_response_time_ms: dvlaResponseTime,
+        api_response_time_ms: trailer ? Date.now() - startTime : dvlaResponseTime,
         raw_response: {
-          dvla: dvlaData.rawData,
+          dvla: dvlaData?.rawData ?? null,
           mot: motExpiryData?.rawData ?? null,
         },
         triggered_by: triggeredBy,
         trigger_type: triggerType,
       } as DvlaSyncLogInsert);
 
-      let updaterName = triggerType === 'automatic' ? 'Scheduled DVLA Sync' : 'DVLA API Sync';
+      let updaterName = trailer ? 'Trailer MOT history' : triggerType === 'automatic' ? 'Scheduled DVLA Sync' : 'DVLA API Sync';
       if (triggeredByProfileName) {
-        updaterName = `${triggeredByProfileName} (via DVLA Sync)`;
+        updaterName = `${triggeredByProfileName} (via ${trailer ? 'trailer MOT history' : 'DVLA Sync'})`;
       }
 
       const historyEntries: Array<Record<string, unknown>> = [];
-      if (dvlaData.taxDueDate && oldTaxDate !== dvlaData.taxDueDate) {
+      if (dvlaData?.taxDueDate && oldTaxDate !== dvlaData.taxDueDate) {
         historyEntries.push({
           [fkField]: target.assetId,
           field_name: 'tax_due_date',
@@ -407,7 +434,7 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
               ? `MOT due date calculated from first registration via DVLA API sync for ${target.registrationNumber}`
               : motDataSource === 'HGV_ANNUAL_TEST'
                 ? `MOT due date updated automatically via HGV annual-test API sync for ${target.registrationNumber}`
-                : `MOT due date updated automatically via DVLA/MOT API sync for ${target.registrationNumber}`,
+                : `MOT due date updated automatically via ${trailer ? 'trailer MOT history' : 'DVLA/MOT API sync'} for ${target.registrationNumber}`,
           updated_by: triggeredBy,
           updated_by_name: updaterName,
         });
@@ -460,7 +487,7 @@ export async function runFleetDvlaSync(options: FleetSyncOptions): Promise<Fleet
         registration_number: target.registrationNumber,
         sync_status: 'error',
         error_message: errorMessage,
-        api_provider: process.env.DVLA_API_PROVIDER ?? undefined,
+        api_provider: trailer ? 'MOT' : process.env.DVLA_API_PROVIDER ?? undefined,
         triggered_by: triggeredBy,
         trigger_type: triggerType,
       } as DvlaSyncLogInsert);

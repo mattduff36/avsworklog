@@ -104,13 +104,21 @@ describe('POST /api/me/usage-events empty failure logging', () => {
         expect.objectContaining({
           error,
           componentName: '/api/me/usage-events',
-          additionalData: expect.objectContaining({ stage: 'authentication' }),
+          additionalData: expect.objectContaining({ stage: 'authentication', failureKind: 'blank-exception' }),
         })
       );
       expect(error.message).toBe(FAILURE_MESSAGE);
       expect(error.stack).toBe(stack);
     }
   );
+
+  it('records only the safe shape and status of an authentication rejection', async () => {
+    vi.mocked(getCurrentAuthenticatedProfile).mockRejectedValue({ status: 503, detail: 'private input' });
+    expect((await POST(request())).status).toBe(500);
+    const logged = vi.mocked(logServerError).mock.calls[0][0];
+    expect(logged.additionalData).toMatchObject({ stage: 'authentication', failureKind: 'object-rejection', upstreamStatus: 503 });
+    expect(JSON.stringify(logged)).not.toContain('private input');
+  });
 
   it('distinguishes a storage failure from an authentication failure in the log', async () => {
     authenticate();

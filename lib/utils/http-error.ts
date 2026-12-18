@@ -85,6 +85,17 @@ export function isNetworkFetchError(error: unknown): boolean {
   );
 }
 
+// Only for idempotent reads. Never replay a write, cancellation or HTTP rejection.
+export async function retryNetworkRead<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof TypeError) || error.name === 'AbortError' ||
+        getErrorStatus(error) != null || !isNetworkFetchError(error)) throw error;
+    return read();
+  }
+}
+
 export function isServerErrorStatus(status: number | null | undefined): boolean {
   return typeof status === 'number' && status >= 500;
 }

@@ -1,3 +1,5 @@
+import { retryNetworkRead } from '@/lib/utils/http-error';
+
 // UK Bank Holidays API integration
 // Data source: https://www.gov.uk/bank-holidays.json
 
@@ -20,8 +22,7 @@ interface BankHolidayData {
 }
 
 // Cache for bank holidays (valid for the session)
-let cachedBankHolidays: Set<string> | null = null;
-let cacheTimestamp: number | null = null;
+const holidayCache = new Map<keyof BankHolidayData, { dates: Set<string>; timestamp: number }>();
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
@@ -49,39 +50,16 @@ export async function fetchUKBankHolidaysStrict(
 export async function fetchUKBankHolidays(
   division: 'england-and-wales' | 'scotland' | 'northern-ireland' = 'england-and-wales'
 ): Promise<Set<string>> {
-  // Return cached data if still valid
-  if (cachedBankHolidays && cacheTimestamp && Date.now() - cacheTimestamp < CACHE_DURATION) {
-    return cachedBankHolidays;
-  }
+  const cached = holidayCache.get(division);
+  if (cached && Date.now() - cached.timestamp < CACHE_DURATION) return cached.dates;
 
   try {
-    const response = await fetch('https://www.gov.uk/bank-holidays.json');
-    
-    if (!response.ok) {
-      throw new Error(`Failed to fetch bank holidays: ${response.statusText}`);
-    }
-
-    const data: BankHolidayData = await response.json();
-    const divisionData = data[division];
-    
-    if (!divisionData || !divisionData.events) {
-      throw new Error(`Invalid division data for ${division}`);
-    }
-
-    // Extract dates into a Set for O(1) lookup
-    const dates = new Set(divisionData.events.map(event => event.date));
-    
-    // Update cache
-    cachedBankHolidays = dates;
-    cacheTimestamp = Date.now();
-    
+    const dates = await retryNetworkRead(() => fetchUKBankHolidaysStrict(division));
+    holidayCache.set(division, { dates, timestamp: Date.now() });
     return dates;
   } catch (error) {
     console.error('Error fetching bank holidays:', error);
-    
-    // Return empty set on error - fallback gracefully
-    // Consider logging to monitoring service in production
-    return new Set<string>();
+    return cached?.dates ?? new Set<string>();
   }
 }
 
@@ -111,8 +89,7 @@ export async function isUKBankHoliday(
  * Useful if you want to force a refresh
  */
 export function clearBankHolidayCache(): void {
-  cachedBankHolidays = null;
-  cacheTimestamp = null;
+  holidayCache.clear();
 }
 
 /**

@@ -4,10 +4,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import NewHgvInspectionPage from '@/app/(dashboard)/hgv-inspections/new/page';
 import { requestHgvInspectionSave } from '@/lib/client/hgv-inspection-save';
 
-const auth = {user:{id:'driver'},loading:false};
+const auth = {user:{id:'driver'},loading:false,isAdmin:false};
 const router = {push: vi.fn(), replace: vi.fn()};
 let query: URLSearchParams;
 let matchingDraft = false;
+let failedReads = 0;
 let failDraftItems = false;
 let pendingLookup: Promise<{data:null}> | undefined;
 let outstanding: (url: string) => Promise<Response>;
@@ -38,6 +39,10 @@ vi.mock('@/lib/supabase/client', () => ({createClient: () => ({from: (table: str
       if (filters.get('id') === 'saved') return {data:{
         id:'saved',user_id:'driver',hgv_id:'tractor',inspection_date:'2026-11-01',current_mileage:100,record_kind:'full_check',trailer_kind:'fleet',trailer_hgv_id:'trailer'
       }};
+      if (filters.get('status') === 'draft' && failedReads > 0) {
+        failedReads--;
+        return { data: null, status: 0, error: { message: 'TypeError: Failed to fetch' } };
+      }
       const matches = matchingDraft && filters.get('hgv_id') === 'tractor' && filters.get('user_id') === 'driver' &&
         filters.get('inspection_date') === '2026-11-01' && filters.get('status') === 'draft' && filters.get('record_kind') === 'full_check';
       return {data: matches ? {id:'saved',status:'draft'} : null};
@@ -47,7 +52,9 @@ vi.mock('@/lib/supabase/client', () => ({createClient: () => ({from: (table: str
 }})}));
 
 beforeEach(() => {
+  auth.isAdmin = false;
   matchingDraft = false;
+  failedReads = 0;
   failDraftItems = false;
   pendingLookup = undefined;
   outstanding = async () => Response.json({lockedItems:[],trailerWarnings:[]});
@@ -73,6 +80,60 @@ async function start(id: string, waitForChecklist = true) {
 }
 
 describe('trailer handling from the driver Daily Check form', () => {
+  it.each(['assets', 'employee-directory'])('identifies a failed %s request in setup diagnostics', async operation => {
+    auth.isAdmin = true;
+    query = new URLSearchParams();
+    const failure = new TypeError('Failed to fetch');
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/assets')) {
+        if (operation === 'assets') throw failure;
+        return Response.json({assets});
+      }
+      if (operation === 'employee-directory') throw failure;
+      return Response.json({users:[]});
+    });
+
+    try {
+      render(<NewHgvInspectionPage />);
+      expect(await screen.findByText('Failed to fetch')).toBeTruthy();
+      expect(errorLog).toHaveBeenCalledWith('Error loading HGV inspection setup data:', failure, { operation });
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it('recovers after a single failed setup read', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await start('rigid');
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/assets'))).toHaveLength(2);
+  });
+
+  it('rechecks a transport failure and resumes a matching draft without writing', async () => {
+    await start('tractor');
+    matchingDraft = true;
+    failedReads = 1;
+    fireEvent(window, new Event('pagehide'));
+    await screen.findAllByText('Trailer \u00b7 C517773 (Nooteboom)');
+    expect(failedReads).toBe(0);
+    expect(requestHgvInspectionSave).not.toHaveBeenCalled();
+  });
+
+  it('never writes when both draft checks fail', async () => {
+    await start('tractor');
+    failedReads = 3;
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fireEvent(window, new Event('pagehide'));
+      await waitFor(() => expect(warning).toHaveBeenCalledWith(expect.stringContaining('Silent HGV'), expect.anything()));
+      expect(failedReads).toBe(1);
+      expect(requestHgvInspectionSave).not.toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
   it('returns to the checks list when a draft link no longer matches a visible draft', async () => {
     query = new URLSearchParams({id:'unavailable'});
     render(<NewHgvInspectionPage />);
