@@ -2,6 +2,28 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.5.0
+
+**GIT COMMIT MESSAGE**
+`feat(fleet): update Fleet and Daily Tasks`
+
+**PUSHED AT**
+2026-12-18T19:42:30.581Z
+
+**WHAT CHANGED**
+Update Fleet and Daily Tasks.
+
+**VERSION HISTORY DETAILS**
+- Updated Fleet and Daily Tasks, with changes to shared logic and automated tests.
+- Updated daily tasks, with changes to app screens and interface components.
+
+**COMMITS IN THIS RELEASE**
+- `feat(fleet): update Fleet and Daily Tasks`
+
+# Production release log
+
+Private changelog for production builds. Newest entries first.
+
 ## 1226.4.0
 
 **GIT COMMIT MESSAGE**

@@ -1,5 +1,25 @@
 [
   {
+    "version": "1226.5.0",
+    "updateKind": "major",
+    "title": "Fleet update",
+    "description": "Updated Fleet and Daily Tasks.",
+    "summary": "Updated Fleet and Daily Tasks.",
+    "details": [
+      "Updated Fleet and Daily Tasks, with changes to shared logic and automated tests.",
+      "Updated daily tasks, with changes to app screens and interface components."
+    ],
+    "areas": [
+      "Fleet",
+      "Daily Tasks"
+    ],
+    "areaKeys": [
+      "fleet",
+      "daily-tasks"
+    ],
+    "pushedAt": "2026-12-18T19:42:30.581Z"
+  },
+  {
     "version": "1226.4.0",
     "updateKind": "major",
     "title": "Daily Allocation update",
