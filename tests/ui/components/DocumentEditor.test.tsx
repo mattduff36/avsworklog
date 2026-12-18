@@ -169,3 +169,16 @@ describe('DocumentEditor', () => {
     expect(screen.getByLabelText('Expiry date (optional)')).toBeInTheDocument();
   });
 });
+
+it('allows QuickDrop category and audience changes independently', () => {
+  render(<EditorHarness mode="edit" initial={{ ...emptyExternalDocumentDraft(), category: 'QuickDrop', quickdrop_everyone: true }} />);
+  expect(screen.getByLabelText(/Category/)).toBeEnabled();
+  const everyone = screen.getByRole('checkbox', { name: /Everyone with External Documents access/ });
+  expect(everyone).toBeChecked();
+  fireEvent.click(everyone);
+  const reader = screen.getByRole('checkbox', { name: 'Alice Smith' });
+  fireEvent.click(reader);
+  expect(reader).toBeChecked();
+  fireEvent.click(everyone);
+  expect(screen.queryByRole('checkbox', { name: 'Alice Smith' })).toBeNull();
+});

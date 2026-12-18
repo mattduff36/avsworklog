@@ -60,6 +60,7 @@ export type ExternalDocument = {
   uploaded_by: string;
   created_at: string;
   updated_at: string;
+  quickdrop_everyone?: boolean | null;
   is_archived: boolean;
 };
 
@@ -90,6 +91,8 @@ export type ExternalDocumentPatchInput = {
   plant_id?: string | null;
   hgv_id?: string | null;
   shared_with?: string[];
+  quickdrop_everyone?: boolean;
+  quickdrop_deleted?: true;
   is_archived?: boolean;
 };
 

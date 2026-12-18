@@ -85,12 +85,13 @@ describe('External Documents server boundaries', () => {
     expect(state.admin).not.toHaveBeenCalled();
   });
 
-  it('shares active QuickDrop files with module readers only and prevents reclassification', async () => {
+  it('keeps QuickDrop sharing independent from its editable category', async () => {
     const patch = (category: string) => update(request(`/${id}`, { method: 'PATCH', body: JSON.stringify({ category }) }), context);
     expect((await patch('QuickDrop')).status).toBe(400);
     state.row.category = 'QuickDrop';
+    state.row.quickdrop_everyone = true;
     state.row.shared_with = [];
-    expect((await patch('Other')).status).toBe(400);
+    expect((await patch('Other')).status).toBe(200);
     state.level = 1;
     expect((await (await list(request())).json()).documents).toHaveLength(1);
     expect((await file(request(`/${id}/file`), context)).status).toBe(200);
@@ -98,6 +99,27 @@ describe('External Documents server boundaries', () => {
     expect((await file(request(`/${id}/file`), context)).status).toBe(404);
     state.level = 0;
     expect((await detail(request(`/${id}`), context)).status).toBe(403);
+  });
+
+  it('limits QuickDrop editing and deletion to the uploader or managers', async () => {
+    const change = (body: object) => update(request(`/${id}`, { method: 'PATCH', body: JSON.stringify(body) }), context);
+    const remove = { quickdrop_deleted: true };
+    expect((await change(remove)).status).toBe(400);
+    state.row.quickdrop_everyone = false;
+    state.row.shared_with = [];
+    state.superAdmin = false;
+    state.level = 1;
+    expect((await change({ title: 'Renamed', category: 'Invoice', quickdrop_everyone: true })).status).toBe(200);
+    expect((await change(remove)).status).toBe(200);
+    state.row.uploaded_by = id;
+    expect((await file(request(`/${id}/file`), context)).status).toBe(404);
+    state.row.shared_with = [state.userId];
+    expect((await file(request(`/${id}/file`), context)).status).toBe(200);
+    expect((await change(remove)).status).toBe(403);
+    expect((await change({ title: 'Not allowed' })).status).toBe(403);
+    state.level = 4;
+    expect((await change(remove)).status).toBe(200);
+    expect((await change({ ...remove, title: 'Invalid' })).status).toBe(400);
   });
 
   it('allows shared active documents but refuses unshared and archived direct file URLs', async () => {

@@ -43,7 +43,7 @@ export type ExternalDocumentsCreateInput = {
 
 export type ExternalDocumentsAdapter = {
   list: (query: ExternalDocumentListQuery) => Promise<ExternalDocumentListResponse>;
-  options: () => Promise<ExternalDocumentOptionsResponse>;
+  options: (documentId?: string) => Promise<ExternalDocumentOptionsResponse>;
   create: (input: ExternalDocumentsCreateInput) => Promise<ExternalDocument>;
   update: (id: string, patch: ExternalDocumentPatchInput) => Promise<ExternalDocument>;
   get: (id: string) => Promise<ExternalDocument>;
@@ -155,8 +155,9 @@ export const httpExternalDocumentsAdapter: ExternalDocumentsAdapter = {
   list(query) {
     return requestJson(buildExternalDocumentsListUrl(query)).then(readList);
   },
-  options() {
-    return requestJson(`${EXTERNAL_DOCUMENTS_API.collection}?options=1`).then(readOptions);
+  options(documentId) {
+    const scope = documentId ? `&document=${encodeURIComponent(documentId)}` : '';
+    return requestJson(`${EXTERNAL_DOCUMENTS_API.collection}?options=1${scope}`).then(readOptions);
   },
   create(input) {
     const formData = new FormData();

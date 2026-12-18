@@ -25,6 +25,7 @@ export type ExternalDocumentDraft = {
   notes: string;
   asset_type: ExternalDocumentAssetType | '';
   asset_id: string;
+  quickdrop_everyone?: boolean;
   shared_with: string[];
   files: DraftFile[];
 };
@@ -113,7 +114,7 @@ export function DocumentEditor({
   const tabs: Array<{ id: EditorPanel; label: string }> = [
     ...(showFiles ? [{ id: 'files' as const, label: `Files (${draft.files.length})` }] : []),
     { id: 'details', label: 'Details' },
-    ...(canManageSharing ? [{ id: 'access' as const, label: `Access (${draft.shared_with.length})` }] : []),
+    ...(canManageSharing ? [{ id: 'access' as const, label: draft.quickdrop_everyone ? 'Access (all)' : `Access (${draft.shared_with.length})` }] : []),
   ];
 
   function patch(partial: Partial<ExternalDocumentDraft>) {
@@ -161,10 +162,10 @@ export function DocumentEditor({
       </div>
       <div className="space-y-1">
         <Label htmlFor={`${baseId}-category`}>Category *</Label>
-        <Select value={draft.category} disabled={disabled || draft.category === 'QuickDrop'} onValueChange={(value) => patch({ category: value as ExternalDocumentCategory })}>
+        <Select value={draft.category} disabled={disabled} onValueChange={(value) => patch({ category: value as ExternalDocumentCategory })}>
           <SelectTrigger id={`${baseId}-category`} className={cn(fieldClassName, 'md:h-9')}><SelectValue /></SelectTrigger>
           <SelectContent>
-            {EXTERNAL_DOCUMENT_CATEGORIES.filter(category => category !== 'QuickDrop' || draft.category === 'QuickDrop').map((category) => <SelectItem key={category} value={category}>{category}</SelectItem>)}
+            {EXTERNAL_DOCUMENT_CATEGORIES.filter(category => category !== 'QuickDrop' || draft.quickdrop_everyone !== undefined).map((category) => <SelectItem key={category} value={category}>{category}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
@@ -301,43 +302,56 @@ export function DocumentEditor({
   const accessFields = canManageSharing ? (
     <fieldset className="min-w-0 space-y-2" disabled={disabled || !options}>
       <legend className="text-xs font-semibold uppercase tracking-wide text-slate-300">Access</legend>
-      <p className="text-sm text-muted-foreground">Selected people and document managers can read this document.</p>
-      <div className="flex flex-col gap-2 md:flex-row md:items-center">
-        <SearchInput
-          value={readerQuery}
-          onChange={(event) => setReaderQuery(event.target.value)}
-          placeholder="Search people"
-          aria-label="Search people"
-          disabled={disabled || !options}
-          containerClassName="h-[44px] bg-slate-950 md:h-10"
-        />
-        <p className="shrink-0 text-sm text-muted-foreground">{draft.shared_with.length} selected</p>
-      </div>
-      {optionsLoading ? <p className="text-sm text-muted-foreground" role="status">Loading people…</p> : null}
-      {options && options.readers.length === 0 ? <p className="text-sm text-muted-foreground">No readers are available.</p> : null}
-      {options && options.readers.length > 0 && visibleReaders.length === 0 ? <p className="text-sm text-muted-foreground">No people match that search.</p> : null}
-      {visibleReaders.length > 0 ? (
-        <div className="space-y-0.5 md:max-h-32 md:overflow-y-auto">
-          {visibleReaders.map((reader) => {
-            const checked = draft.shared_with.some((id) => id.toLowerCase() === reader.id.toLowerCase());
-            return (
-              <label key={reader.id} className="flex min-h-[44px] items-center gap-2 text-sm md:min-h-8" htmlFor={`${baseId}-reader-${reader.id}`}>
-                <Checkbox
-                  id={`${baseId}-reader-${reader.id}`}
-                  checked={checked}
-                  onCheckedChange={(value) => {
-                    const shared_with = value === true
-                      ? [...draft.shared_with, reader.id]
-                      : draft.shared_with.filter((id) => id.toLowerCase() !== reader.id.toLowerCase());
-                    patch({ shared_with });
-                  }}
-                />
-                <span>{reader.label}</span>
-              </label>
-            );
-          })}
+      {draft.quickdrop_everyone !== undefined && (
+        <label className="flex min-h-11 items-center gap-2 text-sm" htmlFor={`${baseId}-everyone`}>
+          <Checkbox id={`${baseId}-everyone`} checked={draft.quickdrop_everyone}
+            onCheckedChange={value => patch({ quickdrop_everyone: value === true })} />
+          Everyone with External Documents access
+        </label>
+      )}
+      {draft.quickdrop_everyone ? (
+        <p className="text-sm text-muted-foreground">Clear this option to choose individual readers.</p>
+      ) : <>
+        <p className="text-sm text-muted-foreground">{draft.quickdrop_everyone === false
+          ? 'The uploader and document managers keep access. Select any additional readers below.'
+          : 'Selected people and document managers can read this document.'}</p>
+        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+          <SearchInput
+            value={readerQuery}
+            onChange={(event) => setReaderQuery(event.target.value)}
+            placeholder="Search people"
+            aria-label="Search people"
+            disabled={disabled || !options}
+            containerClassName="h-[44px] bg-slate-950 md:h-10"
+          />
+          <p className="shrink-0 text-sm text-muted-foreground">{draft.shared_with.length} selected</p>
         </div>
-      ) : null}
+        {optionsLoading ? <p className="text-sm text-muted-foreground" role="status">Loading people…</p> : null}
+        {options && options.readers.length === 0 ? <p className="text-sm text-muted-foreground">No readers are available.</p> : null}
+        {options && options.readers.length > 0 && visibleReaders.length === 0 ? <p className="text-sm text-muted-foreground">No people match that search.</p> : null}
+        {visibleReaders.length > 0 ? (
+          <div className="space-y-0.5 md:max-h-32 md:overflow-y-auto">
+            {visibleReaders.map((reader) => {
+              const checked = draft.shared_with.some((id) => id.toLowerCase() === reader.id.toLowerCase());
+              return (
+                <label key={reader.id} className="flex min-h-[44px] items-center gap-2 text-sm md:min-h-8" htmlFor={`${baseId}-reader-${reader.id}`}>
+                  <Checkbox
+                    id={`${baseId}-reader-${reader.id}`}
+                    checked={checked}
+                    onCheckedChange={(value) => {
+                      const shared_with = value === true
+                        ? [...draft.shared_with, reader.id]
+                        : draft.shared_with.filter((id) => id.toLowerCase() !== reader.id.toLowerCase());
+                      patch({ shared_with });
+                    }}
+                  />
+                  <span>{reader.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        ) : null}
+      </>}
     </fieldset>
   ) : null;
 

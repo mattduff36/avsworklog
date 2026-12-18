@@ -130,6 +130,8 @@ export const externalDocumentPatchSchema = z.object({
   plant_id: nullableUuidSchema.optional(),
   hgv_id: nullableUuidSchema.optional(),
   shared_with: uniqueUuids.optional(),
+  quickdrop_everyone: z.boolean().optional(),
+  quickdrop_deleted: z.literal(true).optional(),
   is_archived: z.boolean().optional(),
 }).strict().superRefine((value, ctx) => {
   if (Object.keys(value).length === 0) {
@@ -183,6 +185,7 @@ export const externalDocumentSchema = z.object({
   uploaded_by: uuidSchema,
   created_at: timestampSchema,
   updated_at: timestampSchema,
+  quickdrop_everyone: z.boolean().nullable().optional(),
   is_archived: z.boolean(),
 }).strict();
 

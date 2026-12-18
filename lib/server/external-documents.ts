@@ -50,6 +50,7 @@ const PUBLIC_COLUMNS = [
   'uploaded_by',
   'created_at',
   'updated_at',
+  'quickdrop_everyone',
   'is_archived',
 ].join(',');
 const STORED_COLUMNS = `${PUBLIC_COLUMNS},storage_path`;
@@ -59,6 +60,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 type Actor = {
   userId: string;
   accessLevel: number;
+  viewingAs: boolean;
 };
 
 type DbError = { message: string } | null;
@@ -145,7 +147,7 @@ async function authorize(minimumLevel: number): Promise<Actor | NextResponse> {
     return json({ error: 'Forbidden' }, 403);
   }
 
-  return { userId: effectiveRole.user_id, accessLevel };
+  return { userId: effectiveRole.user_id, accessLevel, viewingAs: effectiveRole.is_viewing_as === true };
 }
 
 function documents(admin: AdminClient): DocumentChain {
@@ -154,13 +156,18 @@ function documents(admin: AdminClient): DocumentChain {
   );
 }
 
+function ownsQuickDrop(actor: Actor, document: Pick<ExternalDocument, 'quickdrop_everyone' | 'uploaded_by' | 'is_archived'>) {
+  return !actor.viewingAs && !document.is_archived && document.quickdrop_everyone != null
+    && document.uploaded_by.toLowerCase() === actor.userId.toLowerCase();
+}
+
 function canReadDocument(
   actor: Actor,
-  document: { category: string; shared_with: string[]; is_archived: boolean },
+  document: ExternalDocument,
 ): boolean {
   if (actor.accessLevel >= 4) return true;
   if (document.is_archived || actor.accessLevel < 1) return false;
-  if (document.category === 'QuickDrop') return true;
+  if (document.quickdrop_everyone || ownsQuickDrop(actor, document)) return true;
   const userId = actor.userId.toLowerCase();
   return document.shared_with.some((id) => id.toLowerCase() === userId);
 }
@@ -407,7 +414,7 @@ async function resolveAssetLinks(
 }
 
 async function findDocument(admin: AdminClient, id: string) {
-  const result = await documents(admin).select(STORED_COLUMNS).eq('id', id).maybeSingle();
+  const result = await documents(admin).select(STORED_COLUMNS).eq('quickdrop_deleted', false).eq('id', id).maybeSingle();
   if (result.error) {
     throw new ExternalDocumentsHttpError(500, 'The document could not be loaded.');
   }
@@ -425,8 +432,15 @@ export async function listExternalDocuments(request: NextRequest) {
       if (request.nextUrl.searchParams.get('options') !== '1') {
         return json({ error: 'Use options=1 to load upload choices.' }, 400);
       }
-      if (actor.accessLevel < 4) return json({ error: 'Forbidden' }, 403);
+      const ownerDocument = request.nextUrl.searchParams.get('document');
+      if (actor.accessLevel < 4 && (!ownerDocument || !UUID_RE.test(ownerDocument) || actor.viewingAs)) {
+        return json({ error: 'Forbidden' }, 403);
+      }
       const admin = createAdminClient();
+      if (actor.accessLevel < 4 && ownerDocument) {
+        const owned = await findDocument(admin, ownerDocument);
+        if (!owned || !ownsQuickDrop(actor, owned)) return json({ error: 'Forbidden' }, 403);
+      }
       return json(await loadOptions(admin, request));
     }
 
@@ -445,9 +459,10 @@ export async function listExternalDocuments(request: NextRequest) {
     }
 
     const admin = createAdminClient();
-    let chain = documents(admin).select(PUBLIC_COLUMNS, { count: 'exact' });
+    let chain = documents(admin).select(PUBLIC_COLUMNS, { count: 'exact' }).eq('quickdrop_deleted', false);
     if (actor.accessLevel < 4) {
-      chain = chain.eq('is_archived', false).or(`category.eq.QuickDrop,shared_with.cs.{${actor.userId}}`);
+      const owned = actor.viewingAs ? '' : `,and(quickdrop_everyone.not.is.null,uploaded_by.eq.${actor.userId})`;
+      chain = chain.eq('is_archived', false).or(`quickdrop_everyone.eq.true,shared_with.cs.{${actor.userId}}${owned}`);
     } else if (query.archive === 'active') {
       chain = chain.eq('is_archived', false);
     } else if (query.archive === 'archived') {
@@ -579,8 +594,10 @@ export async function getExternalDocument(request: NextRequest, id: string) {
 export async function updateExternalDocument(request: NextRequest, id: string) {
   try {
     if (!UUID_RE.test(id)) return json({ error: 'Use a valid document id.' }, 400);
-    const actorOrResponse = await authorize(4);
+    const actorOrResponse = await authorize(1);
     if (actorOrResponse instanceof NextResponse) return actorOrResponse;
+    const actor = actorOrResponse;
+    if (actor.accessLevel < 4 && actor.viewingAs) return json({ error: 'Forbidden' }, 403);
 
     let payload: unknown;
     try {
@@ -593,19 +610,22 @@ export async function updateExternalDocument(request: NextRequest, id: string) {
     const current = await findDocument(admin, id);
     if (!current) return json({ error: 'Document not found.' }, 404);
 
-    const quickDrop = current.category === 'QuickDrop';
-    if (patch.category !== undefined && (patch.category === 'QuickDrop') !== quickDrop) {
-      return json({ error: 'Documents cannot move into or out of QuickDrop.' }, 400);
+    if (actor.accessLevel < 4 && (!ownsQuickDrop(actor, current) || patch.is_archived !== undefined)) {
+      return json({ error: 'Forbidden' }, 403);
     }
-    if (quickDrop && patch.shared_with?.length) {
-      return json({ error: 'QuickDrop is shared with everyone with External Documents access.' }, 400);
+    if (current.quickdrop_everyone == null &&
+        (patch.category === 'QuickDrop' || patch.quickdrop_everyone !== undefined || patch.quickdrop_deleted)) {
+      return json({ error: 'QuickDrop controls are only available for QuickDrop uploads.' }, 400);
+    }
+    if (patch.quickdrop_deleted && Object.keys(patch).length !== 1) {
+      return json({ error: 'Delete the document separately from other changes.' }, 400);
     }
     const nextLinks = {
       van_id: patch.van_id !== undefined ? patch.van_id : current.van_id,
       plant_id: patch.plant_id !== undefined ? patch.plant_id : current.plant_id,
       hgv_id: patch.hgv_id !== undefined ? patch.hgv_id : current.hgv_id,
     };
-    await resolveAssetLinks(admin, nextLinks);
+    if (!patch.quickdrop_deleted) await resolveAssetLinks(admin, nextLinks);
     const documentDate = patch.document_date ?? current.document_date;
     const expiryDate = patch.expiry_date !== undefined ? patch.expiry_date : current.expiry_date;
     if (expiryDate && expiryDate < documentDate) {
@@ -617,8 +637,12 @@ export async function updateExternalDocument(request: NextRequest, id: string) {
       update.shared_with = await canonicalReaderIds(admin, patch.shared_with);
     }
 
+    if (patch.quickdrop_everyone !== undefined) update.quickdrop_everyone = patch.quickdrop_everyone;
+    if (patch.quickdrop_deleted) update.quickdrop_deleted = true;
     const result = await documents(admin)
       .update(update)
+      .eq('quickdrop_deleted', false)
+      .eq('updated_at', current.updated_at)
       .eq('id', id)
       .select(PUBLIC_COLUMNS)
       .single();

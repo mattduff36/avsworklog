@@ -84,6 +84,7 @@ function draftFromDocument(document: ExternalDocument): ExternalDocumentDraft {
     notes: document.notes ?? '',
     asset_type,
     asset_id,
+    quickdrop_everyone: document.quickdrop_everyone ?? undefined,
     shared_with: document.shared_with,
     files: [],
   };
@@ -101,7 +102,8 @@ function metadataFromDraft(draft: ExternalDocumentDraft, includeFiles: boolean) 
     van_id: draft.asset_type === 'van' ? draft.asset_id : null,
     plant_id: draft.asset_type === 'plant' ? draft.asset_id : null,
     hgv_id: draft.asset_type === 'hgv' ? draft.asset_id : null,
-    shared_with: draft.shared_with,
+    ...(draft.quickdrop_everyone !== undefined ? { quickdrop_everyone: draft.quickdrop_everyone } : {}),
+    shared_with: draft.quickdrop_everyone ? [] : draft.shared_with,
     ...(includeFiles ? { source_files: draft.files.map((item) => item.file.name) } : {}),
   };
 }
@@ -151,6 +153,10 @@ export function ExternalDocumentsWorkspace({
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [archiveIntent, setArchiveIntent] = useState<ExternalDocument | null>(null);
+  const [deleteIntent, setDeleteIntent] = useState(false);
+  const ownerDocument = !canManage && accessLevel > 0 && detail?.quickdrop_everyone != null &&
+    !detail.is_archived && detail.uploaded_by === currentUserId ? detail.id : undefined;
+  const canEdit = canManage || Boolean(ownerDocument);
   const blobUrls = useRef(new Set<string>());
   useEffect(() => {
     const urls = blobUrls.current;
@@ -215,11 +221,11 @@ export function ExternalDocumentsWorkspace({
   }, [adapter, accessLevel, currentUserId, assetLinkError, query, reloadKey]);
 
   useEffect(() => {
-    if (!canManage) return undefined;
+    if (!canEdit) return undefined;
     let cancelled = false;
     setOptionsLoading(true);
     setOptionsError(null);
-    adapter.options()
+    adapter.options(ownerDocument)
       .then((response) => {
         if (!cancelled) setOptions(response);
       })
@@ -235,7 +241,7 @@ export function ExternalDocumentsWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [adapter, canManage, currentUserId, accessLevel]);
+  }, [adapter, canEdit, ownerDocument, currentUserId, accessLevel]);
 
   useEffect(() => {
     blobUrls.current.forEach((url) => URL.revokeObjectURL(url));
@@ -311,6 +317,12 @@ export function ExternalDocumentsWorkspace({
     setEditError(null);
     try {
       const patch = parseExternalDocumentPatch(metadataFromDraft(editDraft, false));
+      // A title-only edit must not restore a stale audience from an open dialog.
+      if (detail.quickdrop_everyone != null && patch.quickdrop_everyone === detail.quickdrop_everyone &&
+          JSON.stringify(patch.shared_with) === JSON.stringify(detail.shared_with)) {
+        delete patch.quickdrop_everyone;
+        delete patch.shared_with;
+      }
       const saved = await adapter.update(detail.id, patch);
       setDetail(saved);
       setEditDraft(null);
@@ -327,6 +339,17 @@ export function ExternalDocumentsWorkspace({
     if (!archiveIntent) return;
     setSaving(true);
     try {
+      if (deleteIntent) {
+        await adapter.update(archiveIntent.id, { quickdrop_deleted: true });
+        setArchiveIntent(null);
+        setDeleteIntent(false);
+        setDetail(null);
+        setFileUrl(null);
+        onDocumentIdChange?.(null);
+        setReloadKey(value => value + 1);
+        toast.success('QuickDrop document deleted.');
+        return;
+      }
       const saved = await adapter.update(archiveIntent.id, { is_archived: !archiveIntent.is_archived });
       if (detail?.id === saved.id) setDetail(saved);
       setArchiveIntent(null);
@@ -559,8 +582,12 @@ export function ExternalDocumentsWorkspace({
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 <Button asChild variant="outline" className="h-11 md:h-9"><a href={fileUrl} download={detail.file_name}>Download PDF</a></Button>
-                {canManage ? <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => { setEditError(null); setEditDraft(draftFromDocument(detail)); }}>Edit details</Button> : null}
-                {canManage ? <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => setArchiveIntent(detail)}>{detail.is_archived ? 'Restore' : 'Archive'}</Button> : null}
+                {canEdit ? <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => { setEditError(null); setEditDraft(draftFromDocument(detail)); }}>Edit details</Button> : null}
+                {canManage ? <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => { setDeleteIntent(false); setArchiveIntent(detail); }}>{detail.is_archived ? 'Restore' : 'Archive'}</Button> : null}
+                {canEdit && detail.quickdrop_everyone != null && (
+                  <Button type="button" variant="destructive" className="h-11 md:h-9"
+                    onClick={() => { setDeleteIntent(true); setArchiveIntent(detail); }}>Delete</Button>
+                )}
               </div>
               <PDFCanvasRenderer url={fileUrl} />
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -573,14 +600,14 @@ export function ExternalDocumentsWorkspace({
                 <div><dt className="text-xs text-muted-foreground">Pages</dt><dd>{detail.page_count}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Status</dt><dd><DocumentStatus archived={detail.is_archived} /></dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap">{detail.notes ?? 'None'}</dd></div>
-                {canManage ? <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Shared with</dt><dd>{detail.category === 'QuickDrop' ? 'Everyone with External Documents access' : detail.shared_with.length === 0 ? 'Nobody' : `${detail.shared_with.length} people`}</dd></div> : null}
+                {canEdit ? <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Shared with</dt><dd>{detail.quickdrop_everyone ? 'Everyone with External Documents access' : detail.quickdrop_everyone === false ? `Uploader, document managers and ${detail.shared_with.length} selected readers` : detail.shared_with.length === 0 ? 'Nobody' : `${detail.shared_with.length} people`}</dd></div> : null}
               </dl>
             </div>
           ) : null}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={canManage && Boolean(editDraft)} onOpenChange={(open) => { if (!open && !saving) setEditDraft(null); }}>
+      <Dialog open={canEdit && Boolean(editDraft)} onOpenChange={(open) => { if (!open && !saving) setEditDraft(null); }}>
         <DialogContent data-accent="external-documents" className={dialogContentViewportClassName({ size: '5xl', scroll: 'content', className: 'gap-3 border-border p-4 text-white md:p-5 max-md:[&_button]:!text-[14px]' })} mobileKeyboardSafe>
           <DialogHeader className="shrink-0 space-y-1">
             <DialogTitle className="max-md:!text-[18px]">Edit document</DialogTitle>
@@ -589,7 +616,7 @@ export function ExternalDocumentsWorkspace({
           {editDraft ? (
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={saveEdit}>
               <DialogScrollArea className="pr-1">
-                <DocumentEditor mode="edit" draft={editDraft} onDraftChange={setEditDraft} options={options} optionsLoading={optionsLoading} optionsError={optionsError} canManageSharing={canManage && editDraft.category !== 'QuickDrop'} disabled={saving} formError={editError} />
+                <DocumentEditor mode="edit" draft={editDraft} onDraftChange={setEditDraft} options={options} optionsLoading={optionsLoading} optionsError={optionsError} canManageSharing={canEdit} disabled={saving} formError={editError} />
               </DialogScrollArea>
               <DialogFooter className="shrink-0 border-t border-border pt-3">
                 <Button type="button" variant="outline" className="h-[44px] md:h-9" disabled={saving} onClick={() => setEditDraft(null)}>Cancel</Button>
@@ -603,17 +630,17 @@ export function ExternalDocumentsWorkspace({
       <AlertDialog open={Boolean(archiveIntent)} onOpenChange={(open) => { if (!open && !saving) setArchiveIntent(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{archiveIntent?.is_archived ? 'Restore this document?' : 'Archive this document?'}</AlertDialogTitle>
+            <AlertDialogTitle>{deleteIntent ? 'Delete this QuickDrop document?' : archiveIntent?.is_archived ? 'Restore this document?' : 'Archive this document?'}</AlertDialogTitle>
             <AlertDialogDescription>
-              {archiveIntent?.is_archived
+              {deleteIntent ? `This removes "${archiveIntent?.title}" from the asset, library and archive for everyone. You cannot undo this in the app.` : archiveIntent?.is_archived
                 ? 'Restoring makes it active again. People with access can open it according to their level.'
                 : 'Archiving hides it from active lists. It is not deleted.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
-            <Button type="button" className="bg-external-documents text-white hover:bg-external-documents-dark" disabled={saving} onClick={() => void confirmArchive()}>
-              {archiveIntent?.is_archived ? 'Restore document' : 'Archive document'}
+            <Button type="button" variant={deleteIntent ? 'destructive' : 'default'} className={deleteIntent ? undefined : primaryAction} disabled={saving} onClick={() => void confirmArchive()}>
+              {deleteIntent ? 'Delete document' : archiveIntent?.is_archived ? 'Restore document' : 'Archive document'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
