@@ -1,5 +1,25 @@
 [
   {
+    "version": "1226.2.0",
+    "updateKind": "major",
+    "title": "External Documents update",
+    "description": "Updated External Documents and Data storage.",
+    "summary": "Updated External Documents and Data storage.",
+    "details": [
+      "Updated External Documents and Data storage, with changes to interface components, shared logic, shared typing, automated tests, and data storage.",
+      "Updated data storage, with changes to data storage."
+    ],
+    "areas": [
+      "External Documents",
+      "Data storage"
+    ],
+    "areaKeys": [
+      "external-documents",
+      "data-storage"
+    ],
+    "pushedAt": "2026-12-18T10:17:30.054Z"
+  },
+  {
     "version": "1226.1.0",
     "updateKind": "major",
     "title": "Daily Tasks update",
