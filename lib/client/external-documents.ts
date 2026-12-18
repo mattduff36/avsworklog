@@ -10,7 +10,23 @@ import {
   type ExternalDocumentOptionsResponse,
   type ExternalDocumentPatchInput,
 } from '@/types/external-documents';
-import { parseExternalDocument } from '@/lib/external-documents/validation';
+import { ExternalDocumentPdfError, combineExternalDocumentSources, readExternalDocumentSource } from '@/lib/external-documents/pdf';
+import { parseExternalDocumentMetadata, parseExternalDocument } from '@/lib/external-documents/validation';
+
+export async function uploadExternalDocument(adapter: ExternalDocumentsAdapter, details: unknown, files: File[]) {
+  const metadata = parseExternalDocumentMetadata(details);
+  if (files.reduce((total, file) => total + file.size, 0) > EXTERNAL_DOCUMENT_LIMITS.maxCombinedInputBytes) {
+    throw new ExternalDocumentPdfError('Those files are over the 20 MB combined limit.');
+  }
+  const sources = [];
+  for (const file of files) sources.push(await readExternalDocumentSource(file));
+  const combined = await combineExternalDocumentSources(sources);
+  return adapter.create({
+    metadata,
+    file: new Blob([new Uint8Array(combined.bytes)], { type: 'application/pdf' }),
+    fileName: combined.fileName,
+  });
+}
 
 export type ExternalDocumentsAccessLevel = 0 | 1 | 2 | 3 | 4 | 5;
 

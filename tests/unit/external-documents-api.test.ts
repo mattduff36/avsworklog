@@ -85,6 +85,21 @@ describe('External Documents server boundaries', () => {
     expect(state.admin).not.toHaveBeenCalled();
   });
 
+  it('shares active QuickDrop files with module readers only and prevents reclassification', async () => {
+    const patch = (category: string) => update(request(`/${id}`, { method: 'PATCH', body: JSON.stringify({ category }) }), context);
+    expect((await patch('QuickDrop')).status).toBe(400);
+    state.row.category = 'QuickDrop';
+    state.row.shared_with = [];
+    expect((await patch('Other')).status).toBe(400);
+    state.level = 1;
+    expect((await (await list(request())).json()).documents).toHaveLength(1);
+    expect((await file(request(`/${id}/file`), context)).status).toBe(200);
+    state.row.is_archived = true;
+    expect((await file(request(`/${id}/file`), context)).status).toBe(404);
+    state.level = 0;
+    expect((await detail(request(`/${id}`), context)).status).toBe(403);
+  });
+
   it('allows shared active documents but refuses unshared and archived direct file URLs', async () => {
     state.level = 2;
     expect((await detail(request(`/${id}`), context)).status).toBe(200);

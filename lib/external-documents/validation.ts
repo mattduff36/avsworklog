@@ -98,6 +98,11 @@ export const externalDocumentMetadataSchema = z.object({
 }).strict().superRefine((value, ctx) => {
   assertSingleAsset(value, ctx);
   assertDateOrder(value, ctx);
+  if (value.category === 'QuickDrop' && (
+    !(value.van_id || value.plant_id || value.hgv_id) || value.source_files.length !== 1 || value.shared_with?.length
+  )) {
+    ctx.addIssue({ code: 'custom', message: 'QuickDrop requires one file, one asset and no individual recipients.' });
+  }
 }).transform((value) => ({
   title: value.title,
   category: value.category,

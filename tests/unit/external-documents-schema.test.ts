@@ -50,6 +50,18 @@ try {
  assert.equal((await db.query(`SELECT count(*)::int n FROM public.external_documents`)).rows[0].n,0);
  await db.exec(`SET test.level='4';`);
  assert.equal((await db.query(`SELECT count(*)::int n FROM public.external_documents`)).rows[0].n,1);
+ await db.exec(`RESET ROLE;`);
+ await db.exec(fs.readFileSync(path.resolve(process.cwd(), 'supabase/migrations/20261218_squires_quickdrop.sql'),'utf8'));
+ await db.exec(`UPDATE public.external_documents SET category='QuickDrop', shared_with='{}';
+   SET ROLE authenticated; SET test.level='1';`);
+ const visible = async () => (await db.query<{ n: number }>(`SELECT count(*)::int n FROM public.external_documents`)).rows[0].n;
+ assert.equal(await visible(),1);
+ await db.exec(`SET test.level='0';`);
+ assert.equal(await visible(),0);
+ await db.exec(`RESET ROLE; UPDATE public.external_documents SET is_archived=true; SET ROLE authenticated; SET test.level='3';`);
+ assert.equal(await visible(),0);
+ await db.exec(`SET test.level='4';`);
+ assert.equal(await visible(),1);
  console.log('PASS: exact migration applies; source/reader constraints; levels 0/2/4; archive/unshared denial; no direct metadata bypass; restrictive storage protects against permissive legacy policies; RLS scope.');
 } finally { await db.close(); }
 }, 20000);

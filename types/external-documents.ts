@@ -5,6 +5,7 @@ export const EXTERNAL_DOCUMENT_CATEGORIES = [
   'Warranty',
   'Invoice',
   'Other',
+  'QuickDrop',
 ] as const;
 
 export type ExternalDocumentCategory = (typeof EXTERNAL_DOCUMENT_CATEGORIES)[number];
@@ -14,6 +15,8 @@ export type ExternalDocumentAssetType = 'van' | 'plant' | 'hgv';
 export type ExternalDocumentArchiveFilter = 'active' | 'archived' | 'all';
 
 export type ExternalDocumentSource = 'upload';
+
+export const EXTERNAL_DOCUMENT_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
 
 export const EXTERNAL_DOCUMENT_LIMITS = {
   maxSourceFiles: 20,

@@ -156,10 +156,11 @@ function documents(admin: AdminClient): DocumentChain {
 
 function canReadDocument(
   actor: Actor,
-  document: { shared_with: string[]; is_archived: boolean },
+  document: { category: string; shared_with: string[]; is_archived: boolean },
 ): boolean {
   if (actor.accessLevel >= 4) return true;
-  if (document.is_archived) return false;
+  if (document.is_archived || actor.accessLevel < 1) return false;
+  if (document.category === 'QuickDrop') return true;
   const userId = actor.userId.toLowerCase();
   return document.shared_with.some((id) => id.toLowerCase() === userId);
 }
@@ -446,7 +447,7 @@ export async function listExternalDocuments(request: NextRequest) {
     const admin = createAdminClient();
     let chain = documents(admin).select(PUBLIC_COLUMNS, { count: 'exact' });
     if (actor.accessLevel < 4) {
-      chain = chain.eq('is_archived', false).contains('shared_with', [actor.userId]);
+      chain = chain.eq('is_archived', false).or(`category.eq.QuickDrop,shared_with.cs.{${actor.userId}}`);
     } else if (query.archive === 'active') {
       chain = chain.eq('is_archived', false);
     } else if (query.archive === 'archived') {
@@ -592,6 +593,13 @@ export async function updateExternalDocument(request: NextRequest, id: string) {
     const current = await findDocument(admin, id);
     if (!current) return json({ error: 'Document not found.' }, 404);
 
+    const quickDrop = current.category === 'QuickDrop';
+    if (patch.category !== undefined && (patch.category === 'QuickDrop') !== quickDrop) {
+      return json({ error: 'Documents cannot move into or out of QuickDrop.' }, 400);
+    }
+    if (quickDrop && patch.shared_with?.length) {
+      return json({ error: 'QuickDrop is shared with everyone with External Documents access.' }, 400);
+    }
     const nextLinks = {
       van_id: patch.van_id !== undefined ? patch.van_id : current.van_id,
       plant_id: patch.plant_id !== undefined ? patch.plant_id : current.plant_id,

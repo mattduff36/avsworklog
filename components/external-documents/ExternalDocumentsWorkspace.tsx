@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ZodError } from 'zod';
 import { AlertCircle, FileText, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppPageHeader, AppPageShell } from '@/components/layout/AppPageShell';
@@ -17,9 +16,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SearchInput } from '@/components/ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ExternalDocumentsClientError, isExternalDocumentId, type ExternalDocumentsAdapter, type ExternalDocumentsAssetFilter } from '@/lib/client/external-documents';
-import { ExternalDocumentPdfError, combineExternalDocumentSources, readExternalDocumentSource } from '@/lib/external-documents/pdf';
-import { parseExternalDocumentMetadata, parseExternalDocumentPatch } from '@/lib/external-documents/validation';
+import { ZodError } from 'zod';
+import { uploadExternalDocument, isExternalDocumentId, type ExternalDocumentsAdapter, type ExternalDocumentsAssetFilter } from '@/lib/client/external-documents';
+import { parseExternalDocumentPatch } from '@/lib/external-documents/validation';
 import {
   EXTERNAL_DOCUMENT_CATEGORIES,
   EXTERNAL_DOCUMENT_LIMITS,
@@ -59,7 +58,6 @@ function DocumentStatus({ archived }: { archived: boolean }) {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof ExternalDocumentsClientError || error instanceof ExternalDocumentPdfError) return error.message;
   if (error instanceof ZodError) return error.issues[0]?.message ?? 'The document details are not valid.';
   if (error instanceof Error) return error.message;
   return 'Something went wrong while handling the document.';
@@ -293,18 +291,7 @@ export function ExternalDocumentsWorkspace({
     setSaving(true);
     setCreateError(null);
     try {
-      const metadata = parseExternalDocumentMetadata(metadataFromDraft(createDraft, true));
-      if (createDraft.files.reduce((total, item) => total + item.file.size, 0) > EXTERNAL_DOCUMENT_LIMITS.maxCombinedInputBytes) {
-        throw new ExternalDocumentPdfError('Those files are over the 20 MB combined limit.');
-      }
-      const sources = [];
-      for (const item of createDraft.files) sources.push(await readExternalDocumentSource(item.file));
-      const combined = await combineExternalDocumentSources(sources);
-      const saved = await adapter.create({
-        metadata,
-        file: new Blob([new Uint8Array(combined.bytes)], { type: 'application/pdf' }),
-        fileName: combined.fileName,
-      });
+      const saved = await uploadExternalDocument(adapter, metadataFromDraft(createDraft, true), createDraft.files.map(item => item.file));
       setCreateDraft(emptyExternalDocumentDraft());
       setCreateOpen(false);
       setReloadKey((value) => value + 1);
@@ -586,7 +573,7 @@ export function ExternalDocumentsWorkspace({
                 <div><dt className="text-xs text-muted-foreground">Pages</dt><dd>{detail.page_count}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Status</dt><dd><DocumentStatus archived={detail.is_archived} /></dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap">{detail.notes ?? 'None'}</dd></div>
-                {canManage ? <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Shared with</dt><dd>{detail.shared_with.length === 0 ? 'Nobody' : `${detail.shared_with.length} people`}</dd></div> : null}
+                {canManage ? <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Shared with</dt><dd>{detail.category === 'QuickDrop' ? 'Everyone with External Documents access' : detail.shared_with.length === 0 ? 'Nobody' : `${detail.shared_with.length} people`}</dd></div> : null}
               </dl>
             </div>
           ) : null}
@@ -602,7 +589,7 @@ export function ExternalDocumentsWorkspace({
           {editDraft ? (
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={saveEdit}>
               <DialogScrollArea className="pr-1">
-                <DocumentEditor mode="edit" draft={editDraft} onDraftChange={setEditDraft} options={options} optionsLoading={optionsLoading} optionsError={optionsError} canManageSharing={canManage} disabled={saving} formError={editError} />
+                <DocumentEditor mode="edit" draft={editDraft} onDraftChange={setEditDraft} options={options} optionsLoading={optionsLoading} optionsError={optionsError} canManageSharing={canManage && editDraft.category !== 'QuickDrop'} disabled={saving} formError={editError} />
               </DialogScrollArea>
               <DialogFooter className="shrink-0 border-t border-border pt-3">
                 <Button type="button" variant="outline" className="h-[44px] md:h-9" disabled={saving} onClick={() => setEditDraft(null)}>Cancel</Button>

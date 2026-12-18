@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from 'react';
 import { Camera, ChevronDown, ChevronUp, X } from 'lucide-react';
-import { EXTERNAL_DOCUMENT_CATEGORIES, EXTERNAL_DOCUMENT_LIMITS, type ExternalDocumentAssetType, type ExternalDocumentCategory, type ExternalDocumentOptionsResponse } from '@/types/external-documents';
+import { EXTERNAL_DOCUMENT_ACCEPT, EXTERNAL_DOCUMENT_CATEGORIES, EXTERNAL_DOCUMENT_LIMITS, type ExternalDocumentAssetType, type ExternalDocumentCategory, type ExternalDocumentOptionsResponse } from '@/types/external-documents';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -47,7 +47,6 @@ export function emptyExternalDocumentDraft(): ExternalDocumentDraft {
   };
 }
 
-const ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
 const fieldClassName = 'h-[44px] border-border bg-slate-950 text-white placeholder:text-muted-foreground md:h-10';
 const touchIconButtonClass = 'h-[44px] w-[44px] md:h-8 md:w-8';
 
@@ -162,10 +161,10 @@ export function DocumentEditor({
       </div>
       <div className="space-y-1">
         <Label htmlFor={`${baseId}-category`}>Category *</Label>
-        <Select value={draft.category} disabled={disabled} onValueChange={(value) => patch({ category: value as ExternalDocumentCategory })}>
+        <Select value={draft.category} disabled={disabled || draft.category === 'QuickDrop'} onValueChange={(value) => patch({ category: value as ExternalDocumentCategory })}>
           <SelectTrigger id={`${baseId}-category`} className={cn(fieldClassName, 'md:h-9')}><SelectValue /></SelectTrigger>
           <SelectContent>
-            {EXTERNAL_DOCUMENT_CATEGORIES.map((category) => <SelectItem key={category} value={category}>{category}</SelectItem>)}
+            {EXTERNAL_DOCUMENT_CATEGORIES.filter(category => category !== 'QuickDrop' || draft.category === 'QuickDrop').map((category) => <SelectItem key={category} value={category}>{category}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
@@ -236,7 +235,7 @@ export function DocumentEditor({
           ref={filesInputRef}
           id={`${baseId}-files`}
           type="file"
-          accept={ACCEPT}
+          accept={EXTERNAL_DOCUMENT_ACCEPT}
           multiple
           className="sr-only"
           onChange={(event) => { addFiles(event.target.files); event.target.value = ''; }}
