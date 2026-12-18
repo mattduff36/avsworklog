@@ -2,6 +2,28 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.4.0
+
+**GIT COMMIT MESSAGE**
+`feat(daily-allocation): update Daily Allocation and Navigation`
+
+**PUSHED AT**
+2026-12-18T13:59:20.655Z
+
+**WHAT CHANGED**
+Update Daily Allocation and Navigation.
+
+**VERSION HISTORY DETAILS**
+- Updated Daily Allocation and Navigation, with changes to background routes, interface components, shared logic, and automated tests.
+- Updated navigation, with changes to interface components.
+
+**COMMITS IN THIS RELEASE**
+- `feat(daily-allocation): update Daily Allocation and Navigation`
+
+# Production release log
+
+Private changelog for production builds. Newest entries first.
+
 ## 1226.3.0
 
 **GIT COMMIT MESSAGE**

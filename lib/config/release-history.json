@@ -1,5 +1,25 @@
 [
   {
+    "version": "1226.4.0",
+    "updateKind": "major",
+    "title": "Daily Allocation update",
+    "description": "Updated Daily Allocation and Navigation.",
+    "summary": "Updated Daily Allocation and Navigation.",
+    "details": [
+      "Updated Daily Allocation and Navigation, with changes to background routes, interface components, shared logic, and automated tests.",
+      "Updated navigation, with changes to interface components."
+    ],
+    "areas": [
+      "Daily Allocation",
+      "Navigation"
+    ],
+    "areaKeys": [
+      "daily-allocation",
+      "navigation"
+    ],
+    "pushedAt": "2026-12-18T13:59:20.655Z"
+  },
+  {
     "version": "1226.3.0",
     "updateKind": "major",
     "title": "External Documents update",
