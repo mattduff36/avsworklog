@@ -2,6 +2,24 @@
 
 Private changelog for production builds. Newest entries first.
 
+## 1226.3.0
+
+**GIT COMMIT MESSAGE**
+`feat(external-documents): update External Documents and Data storage`
+
+**PUSHED AT**
+2026-12-18T10:40:36.784Z
+
+**WHAT CHANGED**
+Update External Documents and Data storage.
+
+**VERSION HISTORY DETAILS**
+- Updated External Documents and Data storage, with changes to interface components, shared logic, shared typing, automated tests, and data storage.
+- Updated data storage, with changes to data storage.
+
+**COMMITS IN THIS RELEASE**
+- `feat(external-documents): update External Documents and Data storage`
+
 ## 1226.2.0
 
 **GIT COMMIT MESSAGE**
