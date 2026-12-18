@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { JobCatalogueRecord } from '@/types/job-catalogue';
 
-const mocks = vi.hoisted(() => ({ catalogue: vi.fn(), manager: vi.fn() }));
-vi.mock('@/lib/server/job-catalogue', () => ({ loadJobCatalogueRecords: mocks.catalogue }));
+const mocks = vi.hoisted(() => ({ legacy: vi.fn(), catalogue: vi.fn(), manager: vi.fn() }));
+vi.mock('@/lib/server/job-catalogue', () => ({ loadJobCatalogueRecords: mocks.catalogue, loadAllocationLegacyJobs: mocks.legacy, LEGACY_RESULT_LIMIT: 20 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }));
 vi.mock('@/lib/server/daily-allocation/auth', async (original) => {
   const actual = await original<typeof import('@/lib/server/daily-allocation/auth')>();
@@ -54,5 +54,22 @@ describe('bounded canonical job resource response', () => {
       expect(result.jobs).toEqual(expect.arrayContaining([expect.objectContaining({ source_id: 'job-1' })]));
     }
     expect(mocks.catalogue).toHaveBeenCalledTimes(1);
+    expect(mocks.catalogue).toHaveBeenCalledWith({}, { includeLegacy: false });
+    expect(mocks.legacy).not.toHaveBeenCalled();
+    const legacy = (q: string) => GET(new NextRequest(
+      `http://localhost/api/daily-allocation/resources/jobs?start=2026-11-09&end=2026-11-09&legacy=1&q=${encodeURIComponent(q)}`
+    ));
+    for (const term of ['', '--', '%__']) expect((await legacy(term)).status).toBe(400);
+    expect(mocks.legacy).not.toHaveBeenCalled();
+    const job = { ...records[0], source_type: 'legacy_quote', source_id: 'old', job_code: '4022-GH' };
+    mocks.legacy.mockResolvedValue([job]);
+    expect((await (await legacy('4022')).json()).jobs).toMatchObject([
+      { job_code: '4022-GH', source_type: 'legacy_quote', source_id: 'old', address_valid: false },
+    ]);
+    expect(mocks.legacy).toHaveBeenCalledWith({}, { prefix: '4022' });
+    mocks.legacy.mockResolvedValue([{ ...job, job_code: '50075-LC' }]);
+    expect(await (await legacy('50075')).json()).toMatchObject({ jobs: [], ambiguous: true });
+    mocks.legacy.mockResolvedValue(Array(21).fill(job));
+    expect(await (await legacy('402')).json()).toMatchObject({ jobs: [], refine: true });
   });
 });

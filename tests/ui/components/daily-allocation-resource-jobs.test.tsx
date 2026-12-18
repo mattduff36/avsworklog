@@ -75,6 +75,37 @@ describe('bounded draft resource lookup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Catalogue unavailable');
   });
 
+  it('requires an explicit legacy lookup, resets on edits and selects the full identity', async () => {
+    const job = { ...missingSite, source_type: 'legacy_quote', job_code: '4022-GH', source_id: 'old' };
+    mocks.fetch.mockImplementation(async (_start, _end, term, _signal, legacy) => ({
+      jobs: legacy ? [job] : term === '402' ? [missingSite] : [], limit: 20,
+    }));
+    const select = vi.fn();
+    render(<DraftJobPicker value={null} onSelect={select} />, { wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Select job code' }));
+    const input = screen.getByLabelText('Search draft jobs');
+    const search = () => screen.findByRole('button', { name: /Search legacy quotes/ });
+    fireEvent.change(input, { target: { value: '402' } });
+    await search();
+    expect(screen.getByText('50075-LC')).toBeInTheDocument();
+    expect(mocks.fetch.mock.calls.every(call => !call[4])).toBe(true);
+    fireEvent.click(await search());
+    fireEvent.click(await screen.findByText('Back to current jobs'));
+    fireEvent.click(await search());
+    await screen.findByText('Legacy');
+    fireEvent.change(input, { target: { value: '4022' } });
+    expect(await screen.findByText(/No current jobs match/)).toBeInTheDocument();
+    expect(mocks.fetch.mock.calls.at(-1)?.[4]).toBe(false);
+    fireEvent.click(await search());
+    fireEvent.click(await screen.findByRole('button', { name: /4022-GH/ }));
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({
+      value: '4022-GH', source: 'legacy_quote', sourceId: 'old', addressValid: false,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select job code' }));
+    await search();
+    expect(screen.queryByText('Legacy')).not.toBeInTheDocument();
+  });
+
   it('selects missing-site jobs as canonical draft identities with a publish warning', async () => {
     mocks.fetch.mockResolvedValue({ jobs: [missingSite], limit: 80 });
     const select = vi.fn();

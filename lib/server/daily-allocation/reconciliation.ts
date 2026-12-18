@@ -5,7 +5,7 @@ import { getEffectiveRole } from '@/lib/utils/view-as';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatFleetAssetLabel } from '@/lib/utils/fleet-asset-label';
 import { normalizeHiredPlantSerial } from '@/lib/utils/job-catalogue';
-import { listJobCatalogueOptions, loadJobCatalogueRecords, resolveJobCatalogueRecord } from '@/lib/server/job-catalogue';
+import { listJobCatalogueOptions, loadAllocationLegacyJobs, loadJobCatalogueRecords, resolveJobCatalogueRecord } from '@/lib/server/job-catalogue';
 import {
   DailyAllocationError,
   fromUntyped,
@@ -188,7 +188,11 @@ export async function loadJobSheet(jobCode: string): Promise<DailyJobSheetPayloa
   }
 
   const admin = createAdminClient();
-  const records = await loadJobCatalogueRecords(admin);
+  const [current, legacy] = await Promise.all([
+    loadJobCatalogueRecords(admin, { includeLegacy: false }),
+    /^[A-Z0-9-]{1,32}$/i.test(jobCode) ? loadAllocationLegacyJobs(admin, { prefix: jobCode.toUpperCase(), exact: true }) : [],
+  ]);
+  const records = [...current, ...legacy];
   const resolved = resolveJobCatalogueRecord(records, { jobCode });
   const { supabase } = await requireDailyAllocationUser();
 

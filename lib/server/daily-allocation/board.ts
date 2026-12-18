@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { formatFleetAssetLabel } from '@/lib/utils/fleet-asset-label';
 import { isHiddenSystemTestAccountProfile } from '@/lib/utils/system-test-accounts';
 import { filterSystemTeams, isSystemAccountProfile } from '@/lib/utils/system-accounts';
-import { loadJobCatalogueRecords } from '@/lib/server/job-catalogue';
+import { LEGACY_RESULT_LIMIT, loadAllocationLegacyJobs, loadJobCatalogueRecords } from '@/lib/server/job-catalogue';
 
 const CATALOGUE_CACHE_MS = 60_000;
 let catalogueCache: { at: number; records: Awaited<ReturnType<typeof loadJobCatalogueRecords>> } | null = null;
@@ -13,7 +13,7 @@ async function loadCachedJobCatalogue(admin: ReturnType<typeof createAdminClient
   if (catalogueCache && Date.now() - catalogueCache.at < CATALOGUE_CACHE_MS) {
     return catalogueCache.records;
   }
-  catalogueRequest ||= loadJobCatalogueRecords(admin).then((records) => {
+  catalogueRequest ||= loadJobCatalogueRecords(admin, { includeLegacy: false }).then((records) => {
     catalogueCache = { at: Date.now(), records };
     return records;
   }).finally(() => { catalogueRequest = null; });
@@ -337,11 +337,31 @@ export function projectDailyAllocationJobs(
 
 export const DAILY_ALLOCATION_RESOURCE_JOB_LIMIT = 80;
 
-export async function loadDailyAllocationResourceJobs(start: string, end: string, query: string) {
+export async function loadDailyAllocationResourceJobs(start: string, end: string, query: string, legacy = false) {
   await requireDailyAllocationManagerContext();
   const range = parseDailyAllocationBoardRange(start, end);
-  if (query.length > 100 || (query.trim().length > 0 && query.trim().length < 2)) {
+  if (query.length > 100 || (!legacy && query.trim().length > 0 && query.trim().length < 2)) {
     throw new DailyAllocationError('Search using 2 to 100 characters.', 400, 'VALIDATION');
+  }
+  if (legacy) {
+    const prefix = normalizeCatalogJobCode(query);
+    if (!/^[a-z0-9-]{1,32}$/i.test(query.trim()) || !prefix) {
+      throw new DailyAllocationError('Enter a valid legacy code.', 400, 'VALIDATION');
+    }
+    const admin = createAdminClient();
+    const [current, matches] = await Promise.all([
+      loadCachedJobCatalogue(admin),
+      loadAllocationLegacyJobs(admin, { prefix }),
+    ]);
+    if (matches.length > LEGACY_RESULT_LIMIT) {
+      return { jobs: [], limit: LEGACY_RESULT_LIMIT, refine: true };
+    }
+    // Check collisions against live codes and aliases without returning current jobs.
+    const identities = matches.map(({ source_type, source_id, job_code }) => ({
+      job_source_type: source_type, job_source_id: source_id, job_code,
+    }));
+    const jobs = projectDailyAllocationJobs([...current, ...matches], identities, [], [], '', true);
+    return { jobs, limit: LEGACY_RESULT_LIMIT, ambiguous: jobs.length < matches.length };
   }
   const { supabase } = await requireDailyAllocationUser();
   const [records, result] = await Promise.all([
@@ -713,7 +733,7 @@ export async function loadDailyAllocationBoardRange(
     labourDraftsResult,
     plantDraftsResult,
     publicationsResult,
-    catalogue,
+    currentCatalogue,
     conflictResults,
   ] = await Promise.all([
     admin
@@ -807,11 +827,6 @@ export async function loadDailyAllocationBoardRange(
 
   const planDays = (planDaysResult.data || []).map(mapPlanDay);
   const visits = (visitsResult.data || []).map(mapVisit);
-  const catalogueByIdentity = new Map(catalogue.map((record) => [`${record.source_type}:${record.source_id}`, record]));
-  for (const visit of visits) {
-    const record = catalogueByIdentity.get(`${visit.job_source_type}:${visit.job_source_id}`);
-    visit.address_valid = record ? record.address_valid : isReliableSiteAddress(visit.site_address);
-  }
   const labourAssignments = (labourAssignResult.data || []).map(mapLabourAssignment);
   const plantAssignments = (plantAssignResult.data || []).map(mapPlantAssignment);
   const planDayIds = new Set(planDays.map((planDay) => planDay.id));
@@ -839,6 +854,17 @@ export async function loadDailyAllocationBoardRange(
   const plantDrafts = (plantDraftsResult.data || [])
     .map(mapPlantDraft)
     .filter((draft) => !isConvertedTeamDate(planDays, draft.work_date, draft.owner_team_id));
+
+  const ids = [...visits, ...labourDrafts, ...plantDrafts].flatMap((item) =>
+    item.job_source_type === 'legacy_quote' && item.job_source_id ? [item.job_source_id] : []);
+  const catalogue = ids.length
+    ? [...currentCatalogue, ...await loadAllocationLegacyJobs(admin, { ids })]
+    : currentCatalogue;
+  const catalogueByIdentity = new Map(catalogue.map((record) => [`${record.source_type}:${record.source_id}`, record]));
+  for (const visit of visits) {
+    const record = catalogueByIdentity.get(`${visit.job_source_type}:${visit.job_source_id}`);
+    visit.address_valid = record ? record.address_valid : isReliableSiteAddress(visit.site_address);
+  }
 
   conflictResults.forEach((result, index) => {
     const workDate = range.dates[index];

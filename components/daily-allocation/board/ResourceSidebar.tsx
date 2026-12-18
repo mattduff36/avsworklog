@@ -36,6 +36,7 @@ import { formatFleetAssetLabel } from '@/lib/utils/fleet-asset-label';
 import { dailyAllocationJobSheetHref, fleetPlantHistoryHref } from '@/lib/navigation/canonical-links';
 import { cn } from '@/lib/utils/cn';
 import { isReliableSiteAddress } from '@/lib/utils/job-catalogue';
+import { JobSearchFooter, JobSearchStatus, LegacyBadge } from './JobSearchFeedback';
 import { useDailyAllocationResourceJobs } from './hooks/use-daily-allocation-resource-jobs';
 import type {
   DailyAllocationPlantAssignment,
@@ -197,6 +198,7 @@ function DraggableCard({
             className={cn('block truncate text-sm font-semibold', selected ? 'text-white' : 'text-slate-100')}
             title={label}
           >
+            {source.kind === 'job' && source.job.source_type === 'legacy_quote' ? <LegacyBadge /> : null}
             {label}
           </span>
           <span
@@ -338,31 +340,18 @@ export function ResourceSidebar({
             />
           </div>
           {tab === 'jobs' ? (
-            <div className="text-xs text-muted-foreground" aria-live="polite">
-              {jobSearch.error ? (
-                <span role="alert">
-                  {jobSearch.error instanceof Error ? jobSearch.error.message : 'Unable to load jobs.'}
-                  {' '}<button type="button" className="underline" onClick={jobSearch.retry}>Retry</button>
-                </span>
-              ) : jobSearch.needsMoreCharacters ? 'Enter at least 2 characters to search the catalogue.'
-                : jobSearch.isLoading ? 'Searching catalogue...'
-                  : term ? 'Up to 80 matching catalogue jobs.'
-                    : 'Up to 80 jobs: scheduled in this view, then recently active. Search the full catalogue.'}
-            </div>
+            <JobSearchStatus result={jobSearch} />
           ) : null}
         </div>
 
         <div
           className="h-0 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3"
+          key={jobSearch.legacy ? 'legacy' : tab}
           data-testid="daily-allocation-resources-list"
         >
           <div className="space-y-2">
             {tab === 'jobs' ? (
-              filteredJobs.length === 0 && !jobSearch.isLoading && !jobSearch.error && !jobSearch.needsMoreCharacters ? (
-                <div className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
-                  No catalogue jobs match this search.
-                </div>
-              ) : filteredJobs.map((job) => {
+              filteredJobs.map((job) => {
                 const source: DailyAllocationDragSource = { kind: 'job', job };
                 return (
                   <div key={jobResourceKey(job)} className="space-y-1">
@@ -387,6 +376,7 @@ export function ResourceSidebar({
                 );
               })
             ) : null}
+            {tab === 'jobs' ? <JobSearchFooter result={jobSearch} /> : null}
             {tab === 'plant' ? (
               filteredPlant.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">

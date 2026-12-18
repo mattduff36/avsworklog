@@ -177,10 +177,11 @@ export async function fetchDailyAllocationResourceJobs(
   start: string,
   end: string,
   query: string,
-  signal?: AbortSignal
-): Promise<{ jobs: DailyAllocationJobProjection[]; limit: number }> {
+  signal?: AbortSignal,
+  legacy = false
+): Promise<{ jobs: DailyAllocationJobProjection[]; limit: number; refine?: boolean; ambiguous?: boolean }> {
   return readResponse(await fetch(
-    `/api/daily-allocation/resources/jobs?${new URLSearchParams({ start, end, q: query })}`,
+    `/api/daily-allocation/resources/jobs?${new URLSearchParams({ start, end, q: query, ...(legacy ? { legacy: '1' } : {}) })}`,
     { signal, cache: 'no-store' }
   ));
 }

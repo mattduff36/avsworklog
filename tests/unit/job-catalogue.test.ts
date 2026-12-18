@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   getJobCatalogueBlockReason,
   isPlantDailyCheckCatalogueOptionSelectable,
@@ -7,6 +7,7 @@ import {
 import {
   listJobCatalogueOptions,
   loadJobCatalogueRecords,
+  loadAllocationLegacyJobs,
   resolveJobCatalogueRecord,
 } from '@/lib/server/job-catalogue';
 import type { JobCatalogueRecord } from '@/types/job-catalogue';
@@ -468,5 +469,36 @@ describe('CAT-007 one live_quote row per thread', () => {
       createCatalogueAdmin([firstSent, secondSent, draft]) as never
     );
     expect(listJobCatalogueOptions(fallback).map((option) => option.sourceId)).toEqual(['quote-rev1']);
+  });
+});
+
+describe('Daily Allocation legacy reads', () => {
+  it('skips the archive entirely for current catalogue reads', async () => {
+    const admin = createCatalogueAdmin([]);
+    const from = vi.spyOn(admin, 'from');
+    await loadJobCatalogueRecords(admin as never, { includeLegacy: false });
+    expect(from).not.toHaveBeenCalledWith('legacy_quotes');
+  });
+
+  it('limits explicit prefixes and only hydrates distinct scheduled IDs', async () => {
+    const response = { data: [{ id: 'old', quote_reference: '4022-GH' }], error: null };
+    const query = {
+      select: vi.fn().mockReturnThis(), ilike: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue(response), in: vi.fn().mockResolvedValue(response),
+    };
+    const from = vi.fn().mockReturnValue(query);
+    const admin = { from } as never;
+    expect(await loadAllocationLegacyJobs(admin, { ids: [] })).toEqual([]);
+    expect(from).not.toHaveBeenCalled();
+    await loadAllocationLegacyJobs(admin, { ids: ['old', 'old'] });
+    expect(query.in).toHaveBeenCalledWith('id', ['old']);
+    expect(query.ilike).not.toHaveBeenCalled();
+    await loadAllocationLegacyJobs(admin, { prefix: 'AB' });
+    expect(query.ilike).toHaveBeenCalledWith('quote_reference', 'AB');
+    expect(await loadAllocationLegacyJobs(admin, { prefix: '4022' })).toMatchObject([
+      { source_type: 'legacy_quote', job_code: '4022-GH', source_id: 'old' },
+    ]);
+    expect(query.ilike).toHaveBeenCalledWith('quote_reference', '4022%');
+    expect(query.limit).toHaveBeenCalledWith(21);
   });
 });

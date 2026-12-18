@@ -194,8 +194,61 @@ async function fetchFilteredQuotePages(
   });
 }
 
+function legacyCatalogueRecords(rows: LegacyQuoteJobCodeRow[]) {
+  const records: JobCatalogueRecord[] = [];
+  for (const row of rows) {
+    const jobCode = normalizeCatalogJobCode(row.quote_reference || '');
+    if (!jobCode) continue;
+    const siteAddress = row.site_address?.trim() || null;
+    const addressValid = isReliableSiteAddress(siteAddress);
+    records.push({
+      source_type: 'legacy_quote',
+      last_activity_at: row.updated_at,
+      source_id: row.id,
+      job_code: jobCode,
+      customer_name: row.customer_name || null,
+      title: row.title || null,
+      site_address: siteAddress,
+      address_valid: addressValid,
+      aliases: [],
+      is_active: true,
+      block_reason: getJobCatalogueBlockReason({ is_active: true, address_valid: addressValid }),
+    });
+  }
+
+  return records;
+}
+
+export const LEGACY_RESULT_LIMIT = 20;
+const legacyColumns = 'id, quote_reference, customer_name, title, site_address, updated_at';
+
+export async function loadAllocationLegacyJobs(
+  admin: ReturnType<typeof createAdminClient>,
+  lookup: { ids: string[] } | { prefix: string; exact?: boolean }
+) {
+  if ('prefix' in lookup) {
+    if (!/^[A-Z0-9-]{1,32}$/.test(lookup.prefix)) throw new Error('Invalid legacy reference');
+    const match = lookup.exact || lookup.prefix.length < 3 ? lookup.prefix : lookup.prefix + '%';
+    const { data, error } = await admin.from('legacy_quotes').select(legacyColumns)
+      .ilike('quote_reference', match)
+      .order('quote_reference').limit(LEGACY_RESULT_LIMIT + 1);
+    if (error) throw error;
+    return legacyCatalogueRecords(data || []);
+  }
+  const ids = [...new Set(lookup.ids)];
+  const records: JobCatalogueRecord[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await admin.from('legacy_quotes').select(legacyColumns)
+      .in('id', ids.slice(i, i + 100));
+    if (error) throw error;
+    records.push(...legacyCatalogueRecords(data || []));
+  }
+  return records;
+}
+
 export async function loadJobCatalogueRecords(
-  admin: ReturnType<typeof createAdminClient> = createAdminClient()
+  admin: ReturnType<typeof createAdminClient> = createAdminClient(),
+  { includeLegacy = true } = {}
 ): Promise<JobCatalogueRecord[]> {
   const [latestRows, legacyRows, projectRows, aliasResult] = await Promise.all([
     fetchFilteredQuotePages(async (from, to) => {
@@ -207,10 +260,10 @@ export async function loadJobCatalogueRecords(
         .range(from, to);
       return { data: (result.data || null) as QuoteJobCodeRow[] | null, error: result.error };
     }),
-    fetchAllPages(async (from, to) => {
+    !includeLegacy ? [] : fetchAllPages(async (from, to) => {
       const result = await admin
         .from('legacy_quotes')
-        .select('id, quote_reference, customer_name, title, site_address, updated_at')
+        .select(legacyColumns)
         .not('quote_reference', 'is', null)
         .order('quote_reference', { ascending: true })
         .range(from, to);
@@ -414,25 +467,7 @@ export async function loadJobCatalogueRecords(
     });
   }
 
-  for (const row of legacyRows) {
-    const jobCode = normalizeCatalogJobCode(row.quote_reference || '');
-    if (!jobCode) continue;
-    const siteAddress = row.site_address?.trim() || null;
-    const addressValid = isReliableSiteAddress(siteAddress);
-    pushRecord({
-      source_type: 'legacy_quote',
-      last_activity_at: row.updated_at,
-      source_id: row.id,
-      job_code: jobCode,
-      customer_name: row.customer_name || null,
-      title: row.title || null,
-      site_address: siteAddress,
-      address_valid: addressValid,
-      aliases: [],
-      is_active: true,
-      block_reason: getJobCatalogueBlockReason({ is_active: true, address_valid: addressValid }),
-    });
-  }
+  legacyCatalogueRecords(legacyRows).forEach(pushRecord);
 
   for (const record of records) {
     const extras = extraAliases.get(identityKey(record)) || [];

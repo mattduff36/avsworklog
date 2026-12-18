@@ -8,7 +8,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(await loadDailyAllocationResourceJobs(
       params.get('start') || '',
       params.get('end') || '',
-      params.get('q') || ''
+      params.get('q') || '',
+      params.get('legacy') === '1'
     ));
   });
 }

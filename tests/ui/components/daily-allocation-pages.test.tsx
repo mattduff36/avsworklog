@@ -33,7 +33,7 @@ vi.mock('@/lib/client/daily-allocation', async (importOriginal) => {
   return {
     ...actual,
     fetchDailyAllocationRuntime: () => mocks.fetchRuntime(),
-    fetchDailyAllocationResourceJobs: () => mocks.fetchResources(),
+    fetchDailyAllocationResourceJobs: (...args: unknown[]) => mocks.fetchResources(...args),
   };
 });
 
@@ -1822,6 +1822,25 @@ describe('daily allocation manager board', () => {
     expect((await screen.findAllByTestId('daily-allocation-visit-visit-1')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('daily-allocation-timeline-live_quote:quote-900-2026-08-14')).not.toBeInTheDocument();
     expect(screen.queryByTestId('daily-allocation-week-cell-live_quote:quote-900-2026-08-14')).not.toBeInTheDocument();
+  });
+
+  it('offers legacy search in Resources and preserves the selected legacy job for Add visit', async () => {
+    const board = buildRangeBoard();
+    mocks.fetchResources.mockImplementation(async (_start, _end, _term, _signal, legacy) => ({
+      jobs: legacy ? [{ ...board.jobs[0], source_type: 'legacy_quote', source_id: 'old',
+        job_code: '4022-GH', site_address: null, address_valid: false }] : [],
+      limit: 20,
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(board)));
+    renderBoardPage();
+    const resources = within(await screen.findByTestId('daily-allocation-resources'));
+    fireEvent.change(resources.getByLabelText('Search code, customer or title'), { target: { value: '4022' } });
+    fireEvent.click(await resources.findByRole('button', { name: /Search legacy quotes for/ }));
+    const resource = await resources.findByRole('button', { name: /Select 4022-GH/ });
+    expect(within(resource).getByText('Legacy')).toBeInTheDocument();
+    fireEvent.click(resource);
+    fireEvent.click(screen.getByRole('button', { name: 'Add visit' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: '4022-GH' })).toBeInTheDocument();
   });
 
   it('preselects a missing-address resource outside scheduled board jobs for keyboard Add visit', async () => {
